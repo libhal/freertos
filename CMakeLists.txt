@@ -12,31 +12,39 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-cmake_minimum_required(VERSION 3.15)
+cmake_minimum_required(VERSION 3.24)
 
-project(libhal-freertos VERSION 10.5.1 LANGUAGES C)
+project(freertos LANGUAGES C)
 
 add_library(freertos_config INTERFACE)
-target_include_directories(freertos_config SYSTEM INTERFACE include)
-target_compile_definitions(freertos_config PUBLIC INTERFACE projCOVERAGE_TEST=0)
+target_include_directories(freertos_config SYSTEM INTERFACE
+  "${FREERTOS_CONFIG_DIRECTORY}")
+target_compile_definitions(freertos_config INTERFACE projCOVERAGE_TEST=0)
 
 add_subdirectory("third_party")
 
-install(TARGETS freertos_kernel)
-install(TARGETS freertos_kernel_port)
+# FreeRTOS 10.6.0 enables -Weverything for Clang. These diagnostics describe
+# intentional C/assembly interfaces and upstream formatting, or checks added
+# after this release. Scope the exceptions to upstream targets and keep -Werror.
+if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+  foreach(target freertos_kernel freertos_kernel_port)
+    target_compile_options(${target} PRIVATE
+      -Wno-covered-switch-default
+      -Wno-extra-semi-stmt
+      -Wno-implicit-void-ptr-cast
+      -Wno-missing-noreturn
+      -Wno-missing-variable-declarations
+      -Wno-newline-eof
+      -Wno-padded
+      -Wno-unsafe-buffer-usage
+      -Wno-unused-macros)
+  endforeach()
+endif()
 
-# Get the directories in the include list which are almost entirely generator
-# expressions for "freertos_kernel_port"
-get_target_property(freertos_kernel_includes freertos_kernel
-  INCLUDE_DIRECTORIES)
-get_target_property(freertos_kernel_port_includes freertos_kernel_port
-  INCLUDE_DIRECTORIES)
-
-list(APPEND freertos_includes
-  ${freertos_kernel_includes}
-  ${freertos_kernel_port_includes})
-
-# Save the result of the generator
-file(GENERATE
-     OUTPUT "include.list"
-     CONTENT "${freertos_includes}")
+install(TARGETS freertos_kernel freertos_kernel_port ARCHIVE DESTINATION lib)
+install(DIRECTORY third_party/include/ DESTINATION include
+  FILES_MATCHING PATTERN "*.h")
+install(DIRECTORY "third_party/portable/${FREERTOS_PORT_DIRECTORY}/"
+  DESTINATION include FILES_MATCHING PATTERN "*.h")
+install(FILES "${FREERTOS_CONFIG_DIRECTORY}/FreeRTOSConfig.h"
+  DESTINATION include)

@@ -18,52 +18,48 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches:
-      - main
+    branches: [main]
   schedule:
     - cron: "0 12 * * 0"
 
 jobs:
-  build_and_package:
-    runs-on: ubuntu-22.04
+  package:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: cortex-m0
+          - arch: cortex-m0plus
+          - arch: cortex-m3
+          - arch: cortex-m4
+          - arch: cortex-m4f
+          - arch: cortex-m3
+            heap: 4
+            timers: "True"
+          - arch: cortex-m3
+            heap: 5
+            timers: "True"
+          - arch: cortex-m3
+            build_type: Debug
+          - arch: cortex-m3
+            compiler: llvm-23
     steps:
-      - uses: actions/checkout@v2
-      - name: 📥 Install CMake + Conan
-        run: pipx install cmake conan
-
-      - name: 📡 Add `libhal` repo to conan remotes
-        run: conan remote add libhal
-          https://libhal.jfrog.io/artifactory/api/conan/trunk-conan
-
-      - name: 📡 Create and setup default profile
-        run: conan profile detect --force
-
-      - name: 👁️‍🗨️ Show conan profile
-        run: conan profile show
-
-      - name: 📡 Install linux default profiles
-        run: conan config install -sf profiles/x86_64/linux/ -tf profiles https://github.com/libhal/conan-config.git
-
-      - name: Install libhal settings_user.yml
-        run: conan config install -sf profiles/baremetal/v2 https://github.com/libhal/conan-config.git
-
-      - name: Install host OS profiles
-        run: conan config install -sf profiles/x86_64/linux/ -tf profiles https://github.com/libhal/conan-config.git
-
-      - name: Install compiler profiles
-        run: conan config install -tf profiles -sf conan/profiles/v1 https://github.com/libhal/arm-gnu-toolchain.git
-
-      - name: Install "libhal-arm-mcu" platform profiles
-        run: conan config install -tf profiles -sf conan/profiles/v1 https://github.com/libhal/libhal-arm-mcu.git
-
-      - name: 📦 Create `MinSizeRel` package for lpc4078
-        run: conan create . --version=10.6.0 -pr lpc4078 -pr arm-gcc-12.3 -s build_type=MinSizeRel -b missing
-
-      - name: 📦 Create `MinSizeRel` package for stm32f103c8
-        run: conan create . --version=10.6.0 -pr stm32f103c8 -pr arm-gcc-12.3 -s build_type=MinSizeRel -b missing
-
-      - name: 📦 Build demo for lpc4078
-        run: conan build demos -pr lpc4078 -pr arm-gcc-12.3 -s build_type=MinSizeRel
-
-      - name: 📦 Build demo for stm32f103c8
-        run: conan build demos -pr stm32f103c8 -pr arm-gcc-12.3 -s build_type=MinSizeRel
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Conan and current libhal profiles
+        run: |
+          pip install "conan>=2.18,<3"
+          conan profile detect
+          conan config install https://github.com/libhal/conan-config2.git
+          conan hal setup
+      - name: Package the kernel and link C/C++ consumers
+        run: >-
+          conan create . --version=10.6.0 --build=missing
+          -pr:h hal/tc/${{ matrix.compiler || 'gcc' }}
+          -pr:h hal/bare/${{ matrix.arch }}
+          -s:h build_type=${{ matrix.build_type || 'MinSizeRel' }}
+          -o "freertos/*:FREERTOS_HEAP=${{ matrix.heap || 3 }}"
+          -o "freertos/*:configUSE_TIMERS=${{ matrix.timers || 'False' }}"
