@@ -14,7 +14,7 @@
 
 from conan import ConanFile
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
-from conan.tools.files import get, copy, save
+from conan.tools.files import apply_conandata_patches, get, copy, save
 from conan.errors import ConanInvalidConfiguration
 from pathlib import Path
 
@@ -60,6 +60,8 @@ extern "C" {
 #endif
 extern void _freertos_configure_high_resolution_timer(void);
 extern unsigned int _freertos_get_high_resolution_timer_count(void);
+/* Required application hook: configure the timer at configTICK_RATE_HZ. */
+extern void vPortSetupTimerInterrupt(void);
 #ifdef __cplusplus
 }
 #endif
@@ -83,14 +85,13 @@ class FreeRTOS(ConanFile):
     package_type = "static-library"
     license = "MIT"
     homepage = "https://www.freertos.org/"
-    description = ("freertos conan package")
+    description = ("Prebuilt FreeRTOS kernel with application-owned tick setup")
     topics = ("freertos", "rtos", "threads", "thread", "multithreading",
               "multi-tasking")
     settings = "os", "arch", 'compiler', 'build_type'
-    exports_sources = "CMakeLists.txt", "LICENSE"
+    exports_sources = "CMakeLists.txt", "LICENSE", "patches/*"
     options = {
         "FREERTOS_HEAP": [3, 4, 5],
-        "configCPU_CLOCK_HZ": ["ANY"],
         "configTICK_RATE_HZ": ["ANY"],
         "configPRIO_BITS": ["ANY"],
         "configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY": ["ANY"],
@@ -153,7 +154,6 @@ class FreeRTOS(ConanFile):
 
     default_options = {
         "FREERTOS_HEAP": 3,
-        "configCPU_CLOCK_HZ": 12000000,
         "configTICK_RATE_HZ": 1000,
         "configPRIO_BITS": 4,
         "configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY": 5,
@@ -251,8 +251,11 @@ class FreeRTOS(ConanFile):
             raise ConanInvalidConfiguration(
                 "Only GCC-compatible Cortex-M ports are supported")
         self.freertos_port
+        if self.options.configUSE_TICKLESS_IDLE:
+            raise ConanInvalidConfiguration(
+                "Tickless idle is not supported with application-owned tick setup")
         positive_options = (
-            "configCPU_CLOCK_HZ", "configTICK_RATE_HZ", "configMAX_PRIORITIES",
+            "configTICK_RATE_HZ", "configMAX_PRIORITIES",
             "configMINIMAL_STACK_SIZE", "configMAX_TASK_NAME_LEN",
             "configTOTAL_HEAP_SIZE", "configTIMER_QUEUE_LENGTH",
             "configTIMER_TASK_STACK_DEPTH",
@@ -300,6 +303,7 @@ class FreeRTOS(ConanFile):
             **self.conan_data["sources"][self.version],
             destination="third_party/",
             strip_root=True)
+        apply_conandata_patches(self)
 
     def layout(self):
         cmake_layout(self)

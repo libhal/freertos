@@ -1,0 +1,40 @@
+From: libhal contributors
+Subject: Require application-owned tick setup in the binary package
+
+The pinned GCC-compatible Cortex-M ports have no build-time guard for their
+weak timer setup. Guard only those bodies; leave scheduler calls and all
+upstream implementations intact. The package defines the guard privately.
+
+--- a/portable/GCC/ARM_CM0/port.c
++++ b/portable/GCC/ARM_CM0/port.c
+@@ -394,2 +394,3 @@
++#ifndef LIBHAL_FREERTOS_APPLICATION_TICK
+ __attribute__( ( weak ) ) void vPortSetupTimerInterrupt( void )
+ {
+@@ -411,3 +412,4 @@
+     portNVIC_SYSTICK_CTRL_REG = ( portNVIC_SYSTICK_CLK_BIT_CONFIG | portNVIC_SYSTICK_INT_BIT | portNVIC_SYSTICK_ENABLE_BIT );
+ }
++#endif /* LIBHAL_FREERTOS_APPLICATION_TICK */
+ /*-----------------------------------------------------------*/
+--- a/portable/GCC/ARM_CM3/port.c
++++ b/portable/GCC/ARM_CM3/port.c
+@@ -693,2 +693,3 @@
++#ifndef LIBHAL_FREERTOS_APPLICATION_TICK
+ __attribute__( ( weak ) ) void vPortSetupTimerInterrupt( void )
+ {
+@@ -710,3 +711,4 @@
+     portNVIC_SYSTICK_CTRL_REG = ( portNVIC_SYSTICK_CLK_BIT_CONFIG | portNVIC_SYSTICK_INT_BIT | portNVIC_SYSTICK_ENABLE_BIT );
+ }
++#endif /* LIBHAL_FREERTOS_APPLICATION_TICK */
+ /*-----------------------------------------------------------*/
+--- a/portable/GCC/ARM_CM4F/port.c
++++ b/portable/GCC/ARM_CM4F/port.c
+@@ -762,2 +762,3 @@
++#ifndef LIBHAL_FREERTOS_APPLICATION_TICK
+ __attribute__( ( weak ) ) void vPortSetupTimerInterrupt( void )
+ {
+@@ -779,3 +780,4 @@
+     portNVIC_SYSTICK_CTRL_REG = ( portNVIC_SYSTICK_CLK_BIT_CONFIG | portNVIC_SYSTICK_INT_BIT | portNVIC_SYSTICK_ENABLE_BIT );
+ }
++#endif /* LIBHAL_FREERTOS_APPLICATION_TICK */
+ /*-----------------------------------------------------------*/
