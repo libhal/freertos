@@ -25,8 +25,6 @@ The non-FPU Cortex-M4 uses the Cortex-M3 port.
 Conan supplies CMake and Ninja as build tools; the compiler comes from the
 profile. The package test compiles and links both C and C++ consumers, including
 task creation and scheduler startup. These executables are not run on the host.
-The legacy `demos/` still targets libhal v4 and is outside this kernel-only
-modernization.
 
 ## Kernel configuration
 

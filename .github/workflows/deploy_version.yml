@@ -13,6 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        compiler: [gcc, llvm-23]
         arch: [cortex-m0, cortex-m0plus, cortex-m3, cortex-m4, cortex-m4f]
         build_type: [Debug, MinSizeRel, Release]
     steps:
@@ -31,7 +32,7 @@ jobs:
           FREERTOS_VERSION: ${{ inputs.version }}
         run: >-
           conan create . --version="$FREERTOS_VERSION" --build=missing
-          -pr:h hal/tc/gcc -pr:h hal/bare/${{ matrix.arch }}
+          -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/bare/${{ matrix.arch }}
           -s:h build_type=${{ matrix.build_type }}
       - name: Upload the package
         env:

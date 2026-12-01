@@ -28,22 +28,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        compiler: [gcc, llvm-23]
+        arch: [cortex-m0, cortex-m0plus, cortex-m3, cortex-m4, cortex-m4f]
+        configuration: [default]
         include:
-          - arch: cortex-m0
-          - arch: cortex-m0plus
-          - arch: cortex-m3
-          - arch: cortex-m4
-          - arch: cortex-m4f
-          - arch: cortex-m3
+          - configuration: heap4-timers
+            compiler: gcc
+            arch: cortex-m3
             heap: 4
             timers: "True"
-          - arch: cortex-m3
+          - configuration: heap5-timers
+            compiler: gcc
+            arch: cortex-m3
             heap: 5
             timers: "True"
-          - arch: cortex-m3
+          - configuration: debug
+            compiler: gcc
+            arch: cortex-m3
             build_type: Debug
-          - arch: cortex-m3
-            compiler: llvm-23
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -58,7 +60,7 @@ jobs:
       - name: Package the kernel and link C/C++ consumers
         run: >-
           conan create . --version=10.6.0 --build=missing
-          -pr:h hal/tc/${{ matrix.compiler || 'gcc' }}
+          -pr:h hal/tc/${{ matrix.compiler }}
           -pr:h hal/bare/${{ matrix.arch }}
           -s:h build_type=${{ matrix.build_type || 'MinSizeRel' }}
           -o "freertos/*:FREERTOS_HEAP=${{ matrix.heap || 3 }}"
