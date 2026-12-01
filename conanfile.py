@@ -13,14 +13,13 @@
 # limitations under the License.
 
 from conan import ConanFile
-from conan.tools.cmake import CMake, cmake_layout
-from conan.tools.files import get, copy
+from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
+from conan.tools.files import get, copy, save
 from conan.errors import ConanInvalidConfiguration
 from pathlib import Path
-import os
 
 
-required_conan_version = ">=2.2.0"
+required_conan_version = ">=2.18.0"
 hard_coded_freertos_config = """
 #define configUSE_ALTERNATIVE_API               0
 #define configENABLE_BACKWARD_COMPATIBILITY     0
@@ -56,20 +55,22 @@ hard_coded_freertos_config = """
 #define INCLUDE_xTaskGetHandle                  1
 #define INCLUDE_xTaskResumeFromISR              1
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 extern void _freertos_configure_high_resolution_timer(void);
 extern unsigned int _freertos_get_high_resolution_timer_count(void);
+#ifdef __cplusplus
+}
+#endif
 
 #define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS() _freertos_configure_high_resolution_timer()
 #define portGET_RUN_TIME_COUNTER_VALUE() _freertos_get_high_resolution_timer_count()
 
-#define configCPU_CLOCK_HZ 12000000
-#define configTICK_RATE_HZ ((TickType_t)1000)
-
 /* Cortex-M specific definitions. */
-#define configPRIO_BITS 3
-#define configMAX_SYSCALL_INTERRUPT_PRIORITY 5
-#define configLOWEST_INTERRUPT_PRIORITY 15
-#define configKERNEL_INTERRUPT_PRIORITY (configLOWEST_INTERRUPT_PRIORITY - 1)
+#define configLOWEST_INTERRUPT_PRIORITY ((1U << configPRIO_BITS) - 1U)
+#define configMAX_SYSCALL_INTERRUPT_PRIORITY (configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY << (8U - configPRIO_BITS))
+#define configKERNEL_INTERRUPT_PRIORITY (configLOWEST_INTERRUPT_PRIORITY << (8U - configPRIO_BITS))
 
 #define vPortSVCHandler SVC_Handler
 #define xPortPendSVHandler PendSV_Handler
@@ -79,18 +80,21 @@ extern unsigned int _freertos_get_high_resolution_timer_count(void);
 
 class FreeRTOS(ConanFile):
     name = "freertos"
+    package_type = "static-library"
     license = "MIT"
     homepage = "https://www.freertos.org/"
     description = ("freertos conan package")
     topics = ("freertos", "rtos", "threads", "thread", "multithreading",
               "multi-tasking")
     settings = "os", "arch", 'compiler', 'build_type'
-    generators = "CMakeDeps", "CMakeToolchain", "VirtualBuildEnv"
-    exports_sources = "CMakeLists.txt"
-    short_paths = True
-    build_policy = "missing"
+    exports_sources = "CMakeLists.txt", "LICENSE"
     options = {
         "FREERTOS_HEAP": [3, 4, 5],
+        "configCPU_CLOCK_HZ": ["ANY"],
+        "configTICK_RATE_HZ": ["ANY"],
+        "configPRIO_BITS": ["ANY"],
+        "configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY": ["ANY"],
+        "configTOTAL_HEAP_SIZE": ["ANY"],
         "configUSE_PREEMPTION": [True, False],
         "configUSE_PORT_OPTIMISED_TASK_SELECTION": [True, False],
         "configUSE_TICKLESS_IDLE": [True, False],
@@ -149,6 +153,11 @@ class FreeRTOS(ConanFile):
 
     default_options = {
         "FREERTOS_HEAP": 3,
+        "configCPU_CLOCK_HZ": 12000000,
+        "configTICK_RATE_HZ": 1000,
+        "configPRIO_BITS": 4,
+        "configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY": 5,
+        "configTOTAL_HEAP_SIZE": 8192,
         "configUSE_PREEMPTION": True,
         "configUSE_PORT_OPTIMISED_TASK_SELECTION": False,
         "configUSE_TICKLESS_IDLE": False,
@@ -226,36 +235,65 @@ class FreeRTOS(ConanFile):
             raise ConanInvalidConfiguration(
                 f"The architecture '{architecture}' is not supported!")
 
-    def macro_entry(key: str, value: int):
-        return "\n#define " + key + " " + value
+    @property
+    def port_directory(self):
+        return {
+            "GCC_ARM_CM0": "GCC/ARM_CM0",
+            "GCC_ARM_CM3": "GCC/ARM_CM3",
+            "GCC_ARM_CM4F": "GCC/ARM_CM4F",
+        }[self.freertos_port]
+
+    def validate(self):
+        if self.settings.os != "baremetal":
+            raise ConanInvalidConfiguration(
+                "Only baremetal Cortex-M targets are supported")
+        if str(self.settings.compiler) not in ("gcc", "clang"):
+            raise ConanInvalidConfiguration(
+                "Only GCC-compatible Cortex-M ports are supported")
+        self.freertos_port
+        positive_options = (
+            "configCPU_CLOCK_HZ", "configTICK_RATE_HZ", "configMAX_PRIORITIES",
+            "configMINIMAL_STACK_SIZE", "configMAX_TASK_NAME_LEN",
+            "configTOTAL_HEAP_SIZE", "configTIMER_QUEUE_LENGTH",
+            "configTIMER_TASK_STACK_DEPTH",
+        )
+        try:
+            for key in positive_options:
+                if int(str(self.options.get_safe(key))) <= 0:
+                    raise ValueError(f"{key} must be positive")
+            bits = int(str(self.options.configPRIO_BITS))
+            priority = int(
+                str(self.options.configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY))
+            if not 1 <= bits <= 8:
+                raise ValueError("configPRIO_BITS must be between 1 and 8")
+            if not 0 < priority < (1 << bits):
+                raise ValueError(
+                    "The maximum syscall priority must fit configPRIO_BITS and be nonzero")
+        except ValueError as error:
+            raise ConanInvalidConfiguration(str(error)) from error
+
+    def build_requirements(self):
+        self.tool_requires("cmake/[^4.0.0]")
+        self.tool_requires("ninja/[^1.13.1]")
+
+    def configure(self):
+        # The kernel is C; its binary does not depend on a C++ dialect or runtime.
+        self.settings.rm_safe("compiler.cppstd")
+        self.settings.rm_safe("compiler.libcxx")
 
     def generate_freertos_config(self):
-        global hard_coded_freertos_config
-
-        keys = []
-        for config in self.default_options:
-            keys.append(config)
-
-        header_file = "#ifndef FREERTOS_CONFIG_H\n" + \
-            "#define FREERTOS_CONFIG_H\n"
-
-        for key in keys:
-            value = str(self.options.get_safe(key, None))
-
-            if key == "configUSE_TIMERS" and str(value) == "True":
-                header_file = header_file + \
-                    "#define INCLUDE_xTimerPendFunctionCall 1"
-
-            if str(value) == "True":
-                header_file = header_file + "\n#define " + key + " 1"
-            elif str(value) == "False":
-                header_file = header_file + "\n#define " + key + " 0"
-            else:
-                header_file = header_file + "\n#define " + key + " " + value
-
-        header_file = header_file + hard_coded_freertos_config
-        header_file = header_file + """\n\n#endif /* FREERTOS_CONFIG_H */"""
-        return header_file
+        lines = ["#ifndef FREERTOS_CONFIG_H", "#define FREERTOS_CONFIG_H"]
+        for key in self.default_options:
+            if key == "FREERTOS_HEAP":
+                continue
+            value = str(self.options.get_safe(key))
+            value = {"True": "1", "False": "0"}.get(value, value)
+            lines.append(f"#define {key} {value}")
+        if self.options.configUSE_TIMERS:
+            lines.append("#define INCLUDE_xTimerPendFunctionCall 1")
+        lines.extend([hard_coded_freertos_config,
+                     "#endif /* FREERTOS_CONFIG_H */", ""])
+        return "\n".join(lines)
 
     def source(self):
         get(self,
@@ -266,45 +304,31 @@ class FreeRTOS(ConanFile):
     def layout(self):
         cmake_layout(self)
 
+    def generate(self):
+        config_directory = Path(self.generators_folder) / "include"
+        save(self, str(config_directory / "FreeRTOSConfig.h"),
+             self.generate_freertos_config())
+        tc = CMakeToolchain(self)
+        tc.generator = "Ninja"
+        tc.variables["FREERTOS_CONFIG_DIRECTORY"] = config_directory.as_posix()
+        tc.variables["FREERTOS_HEAP"] = int(str(self.options.FREERTOS_HEAP))
+        tc.variables["FREERTOS_PORT"] = self.freertos_port
+        tc.variables["FREERTOS_PORT_DIRECTORY"] = self.port_directory
+        tc.generate()
+        CMakeDeps(self).generate()
+
     def build(self):
-        config_file = self.generate_freertos_config()
-        print(config_file)
-
-        freertos_include_dir = os.path.join(
-            self.source_folder, "third_party/include")
-
-        Path(os.path.join(freertos_include_dir, "FreeRTOSConfig.h")
-             ).write_text(config_file)
-
         cmake = CMake(self)
-        heap_type = self.options.get_safe("FREERTOS_HEAP", 3)
-
-        cmake.configure(variables={
-            "FREERTOS_HEAP": int(str(heap_type)),
-            "FREERTOS_PORT": self.freertos_port,
-        })
-
+        cmake.configure()
         cmake.build()
 
     def package(self):
-        freertos_include_dir = os.path.join(
-            self.source_folder, "third_party/include")
-        include_dir = os.path.join(self.source_folder, "include")
-        include_list_path = os.path.join(self.build_folder, "include.list")
-        destination = os.path.join(self.package_folder, "include/")
-
-        include_list = Path(include_list_path).read_text().split(";")
-        # Remove all empty strings
-        include_list = [i for i in include_list if i]
-
-        for header_directory in include_list:
-            copy(self, pattern="*.h", src=header_directory, dst=destination)
-
-        copy(self, pattern="*.h", src=freertos_include_dir, dst=destination)
-        copy(self, pattern="*.h", src=include_dir, dst=destination)
-
         cmake = CMake(self)
         cmake.install()
+        copy(self, "LICENSE", src=self.source_folder,
+             dst=str(Path(self.package_folder) / "licenses" / "recipe"))
+        copy(self, "LICENSE.md", src=str(Path(self.source_folder) / "third_party"),
+             dst=str(Path(self.package_folder) / "licenses" / "freertos"))
 
     def package_info(self):
         self.cpp_info.libs = ["freertos_kernel", "freertos_kernel_port"]

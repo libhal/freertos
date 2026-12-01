@@ -12,9 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-cmake_minimum_required(VERSION 3.15)
+cmake_minimum_required(VERSION 3.24)
 
-project(test_package LANGUAGES CXX)
+project(test_package LANGUAGES C CXX)
 find_package(freertos REQUIRED CONFIG)
-add_executable(${PROJECT_NAME} main.cpp)
-target_link_libraries(${PROJECT_NAME} PRIVATE freertos)
+add_executable(test_package_c main.c)
+add_executable(test_package_cpp main.cpp)
+target_link_libraries(test_package_c PRIVATE freertos)
+target_link_libraries(test_package_cpp PRIVATE freertos)
