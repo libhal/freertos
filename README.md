@@ -92,9 +92,7 @@ The tick source belongs to the application. When using libhal, configure it
 through the platform's timer/interrupt facilities and do not let another
 component reconfigure that timer while the scheduler is running.
 
-Tickless idle is currently rejected: the upstream sleep implementation relies
-on private SysTick timing state initialized by its default setup. Supporting
-it requires a separate application-owned sleep and elapsed-tick contract.
+Tickless idle is unsupported and is rejected by the recipe.
 
 The sole upstream source patch is
 [`patches/0001-application-owned-tick.patch`](patches/0001-application-owned-tick.patch).
@@ -105,8 +103,8 @@ implementations are otherwise unchanged.
 ## Using it with C++
 
 FreeRTOS 10.6.0 includes `picolibc-freertos.h` for picolibc's task-local C
-runtime state. It is installed with this package. Selecting and validating that
-runtime integration is a follow-up step; this recipe does not enable it.
+runtime state. It is installed with this package, but this recipe does not
+enable C-runtime TLS integration.
 
 Be warned that if you use `thread_local`, C++ exceptions, or are using a
 library that uses thread local storage or exceptions, it is up to you to ensure
