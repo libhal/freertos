@@ -46,20 +46,10 @@ if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
   endforeach()
 endif()
 
-# Upstream does not declare installable header sets. Attach its pinned headers,
-# the selected port header, and our generated configuration to the kernel.
-set(kernel_include_directory "${CMAKE_CURRENT_SOURCE_DIR}/third_party/include")
-set(port_include_directory
-  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/portable/${FREERTOS_PORT_DIRECTORY}")
-file(GLOB kernel_headers "${kernel_include_directory}/*.h")
-file(GLOB port_headers "${port_include_directory}/*.h")
-target_sources(freertos_kernel PUBLIC
-  FILE_SET HEADERS
-  BASE_DIRS "${kernel_include_directory}" "${port_include_directory}"
-    "${FREERTOS_CONFIG_DIRECTORY}"
-  FILES ${kernel_headers} ${port_headers}
-    "${FREERTOS_CONFIG_DIRECTORY}/FreeRTOSConfig.h")
-
-install(TARGETS freertos_kernel freertos_kernel_port
-  ARCHIVE DESTINATION lib
-  FILE_SET HEADERS DESTINATION include)
+install(TARGETS freertos_kernel freertos_kernel_port ARCHIVE DESTINATION lib)
+install(DIRECTORY third_party/include/ DESTINATION include
+  FILES_MATCHING PATTERN "*.h")
+install(DIRECTORY "third_party/portable/${FREERTOS_PORT_DIRECTORY}/"
+  DESTINATION include FILES_MATCHING PATTERN "*.h")
+install(FILES "${FREERTOS_CONFIG_DIRECTORY}/FreeRTOSConfig.h"
+  DESTINATION include)
