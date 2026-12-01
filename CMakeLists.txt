@@ -23,6 +23,11 @@ target_compile_definitions(freertos_config INTERFACE projCOVERAGE_TEST=0)
 
 add_subdirectory("third_party")
 
+# Keep calls to the application hook, but omit the upstream weak setup body.
+# See patches/0001-application-owned-tick.patch.
+target_compile_definitions(freertos_kernel_port PRIVATE
+  LIBHAL_FREERTOS_APPLICATION_TICK=1)
+
 # FreeRTOS 10.6.0 enables -Weverything for Clang. These diagnostics describe
 # intentional C/assembly interfaces and upstream formatting, or checks added
 # after this release. Scope the exceptions to upstream targets and keep -Werror.

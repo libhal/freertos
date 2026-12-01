@@ -20,3 +20,23 @@ add_executable(test_package_c main.c)
 add_executable(test_package_cpp main.cpp)
 target_link_libraries(test_package_c PRIVATE freertos)
 target_link_libraries(test_package_cpp PRIVATE freertos)
+
+# Enforce the application integration contract with a real executable link.
+# Cross toolchains normally set STATIC_LIBRARY for compiler detection.
+set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+set(CMAKE_TRY_COMPILE_CONFIGURATION "${CMAKE_BUILD_TYPE}")
+try_compile(missing_tick_setup_links
+  SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/main.c"
+  COMPILE_DEFINITIONS -DFREERTOS_TEST_OMIT_TICK_SETUP
+  LINK_LIBRARIES freertos
+  OUTPUT_VARIABLE missing_tick_setup_output)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/missing_tick_setup.log"
+  "${missing_tick_setup_output}")
+if(missing_tick_setup_links)
+  message(FATAL_ERROR "The kernel linked without application tick setup")
+endif()
+if(NOT missing_tick_setup_output MATCHES
+    "(undefined reference|undefined symbol)[^\n]*vPortSetupTimerInterrupt")
+  message(FATAL_ERROR
+    "The negative link check failed unexpectedly:\n${missing_tick_setup_output}")
+endif()

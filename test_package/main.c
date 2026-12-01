@@ -15,6 +15,10 @@
 #include <FreeRTOS.h>
 #include <task.h>
 
+#ifdef configCPU_CLOCK_HZ
+#error "The binary package must not bake in a CPU clock frequency"
+#endif
+
 _Static_assert((configMAX_SYSCALL_INTERRUPT_PRIORITY &
                 ((1U << (8U - configPRIO_BITS)) - 1U)) == 0,
                "The syscall priority must be encoded in the implemented bits");
@@ -39,6 +43,13 @@ int main(void)
   vTaskStartScheduler();
   return 0;
 }
+
+#ifndef FREERTOS_TEST_OMIT_TICK_SETUP
+/* Link-test stub only. Real applications must configure their timer here. */
+void vPortSetupTimerInterrupt(void)
+{
+}
+#endif
 
 void vApplicationGetIdleTaskMemory(StaticTask_t** task,
                                    StackType_t** stack,

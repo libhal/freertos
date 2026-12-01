@@ -59,6 +59,11 @@ int main()
 
 extern "C"
 {
+  // Link-test stub only. Real applications must configure their timer here.
+  void vPortSetupTimerInterrupt(void)
+  {
+  }
+
   /* configSUPPORT_STATIC_ALLOCATION is set to 1, so the application must
   provide an implementation of vApplicationGetIdleTaskMemory() to provide the
   memory that is used by the Idle task. */
