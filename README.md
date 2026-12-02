@@ -35,6 +35,21 @@ profile. The package test compiles and links both C and C++ consumers, including
 task creation and scheduler startup. These executables are not run on the host.
 It also verifies that linking fails when the application tick setup is missing.
 
+## Releasing the package
+
+Run the **Release** workflow with a version listed in both `conandata.yml` and
+`config.yml` (currently `10.6.0`). Leave `upload` disabled to build and link-test
+all 30 GCC/Clang, architecture, and build-type combinations and collect their
+package artifacts without publishing.
+
+With `upload` enabled, the workflow publishes only after the entire matrix and
+artifact checks pass, then creates the matching GitHub release. It requires
+`JFROG_LIBHAL_TRUNK_ID_TOKEN_USER` and `JFROG_LIBHAL_TRUNK_ID_TOKEN` as repository
+or organization secrets. Publishing a GitHub release manually also triggers
+package verification and upload. The existing **Deploy 10.6.0** entry point uses
+the same pipeline. Package versions follow upstream kernel versions rather
+than automatic semantic-version bumps of the recipe.
+
 ## Kernel configuration
 
 Consume the package using `find_package(freertos CONFIG REQUIRED)` and link the

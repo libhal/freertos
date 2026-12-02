@@ -41,6 +41,8 @@ archives/
 # Artifacts
 build/
 tools/
+__pycache__/
+*.pyc
 
 # lint artifacts
 compile_commands.json
