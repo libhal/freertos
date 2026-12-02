@@ -2,10 +2,23 @@ name: 🚀 Deploy 10.6.0
 
 on:
   workflow_dispatch:
+    inputs:
+      upload:
+        description: Publish verified packages and create a GitHub release
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: freertos-release-10.6.0
+  cancel-in-progress: false
 
 jobs:
   deploy:
     uses: ./.github/workflows/deploy_version.yml
     with:
       version: 10.6.0
+      upload: ${{ inputs.upload }}
     secrets: inherit
