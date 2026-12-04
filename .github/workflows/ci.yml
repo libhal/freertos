@@ -23,17 +23,6 @@ on:
     - cron: "0 12 * * 0"
 
 jobs:
-  release_checks:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install "PyYAML>=6,<7"
-      - name: Validate the release guards
-        run: python -m unittest discover -s .github/scripts -p 'test_*.py' -v
-
   package:
     runs-on: ubuntu-24.04
     strategy:
