@@ -37,18 +37,14 @@ It also verifies that linking fails when the application tick setup is missing.
 
 ## Releasing the package
 
-Run the **Release** workflow with a version listed in both `conandata.yml` and
-`config.yml` (currently `10.6.0`). Leave `upload` disabled to build and link-test
-all 30 GCC/Clang, architecture, and build-type combinations and collect their
-package artifacts without publishing.
+Run the **Deploy 10.6.0** workflow. Leave `upload` disabled to build and link-test
+all 30 GCC/Clang, architecture, and build-type combinations without publishing.
 
-With `upload` enabled, the workflow publishes only after the entire matrix and
-artifact checks pass, then creates the matching GitHub release. It requires
+With `upload` enabled, each matrix job uploads its package after its build and
+link tests pass. If another job fails, successful jobs may already have uploaded;
+rerun the failed jobs to complete publication. Uploading requires
 `JFROG_LIBHAL_TRUNK_ID_TOKEN_USER` and `JFROG_LIBHAL_TRUNK_ID_TOKEN` as repository
-or organization secrets. Publishing a GitHub release manually also triggers
-package verification and upload. The existing **Deploy 10.6.0** entry point uses
-the same pipeline. Package versions follow upstream kernel versions rather
-than automatic semantic-version bumps of the recipe.
+or organization secrets. Package versions follow upstream kernel versions.
 
 ## Kernel configuration
 

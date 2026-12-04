@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       upload:
-        description: Publish verified packages and create a GitHub release
+        description: Upload packages to the libhal Conan remote
         type: boolean
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: freertos-release-10.6.0

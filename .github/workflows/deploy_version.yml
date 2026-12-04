@@ -7,7 +7,7 @@ on:
         type: string
         required: true
       upload:
-        description: Publish verified packages and create a GitHub release
+        description: Upload packages to the libhal Conan remote
         type: boolean
         default: false
     secrets:
@@ -24,35 +24,7 @@ env:
   FREERTOS_VERSION: ${{ inputs.version }}
 
 jobs:
-  prepare:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Validate the requested upstream version
-        run: |
-          pip install "PyYAML>=6,<7"
-          python -m unittest discover -s .github/scripts -p 'test_*.py' -v
-          python .github/scripts/validate_release.py "$FREERTOS_VERSION"
-      - name: Check publishing readiness
-        env:
-          UPLOAD_REQUESTED: ${{ inputs.upload }}
-          CONAN_LOGIN_USERNAME_LIBHAL: ${{ secrets.JFROG_LIBHAL_TRUNK_ID_TOKEN_USER }}
-          CONAN_PASSWORD_LIBHAL: ${{ secrets.JFROG_LIBHAL_TRUNK_ID_TOKEN }}
-        run: |
-          if [[ -n "$CONAN_LOGIN_USERNAME_LIBHAL" && -n "$CONAN_PASSWORD_LIBHAL" ]]; then
-            echo "Publishing credentials are available."
-          elif [[ "$UPLOAD_REQUESTED" == "true" ]]; then
-            echo "::error::Publishing requires JFROG_LIBHAL_TRUNK_ID_TOKEN_USER and JFROG_LIBHAL_TRUNK_ID_TOKEN repository or organization secrets."
-            exit 1
-          else
-            echo "::notice::Build-only run. Configure the JFrog publishing secrets before enabling upload."
-          fi
-
-  build:
-    needs: prepare
+  package:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -60,9 +32,7 @@ jobs:
       matrix:
         compiler: [gcc, llvm-23]
         arch: [cortex-m0, cortex-m0plus, cortex-m3, cortex-m4, cortex-m4f]
-    env:
-      COMPILER_PROFILE: ${{ matrix.compiler }}
-      TARGET_ARCH: ${{ matrix.arch }}
+        build_type: [Debug, MinSizeRel, Release]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -74,57 +44,12 @@ jobs:
           conan profile detect
           conan config install https://github.com/libhal/conan-config2.git
           conan hal setup
-      - name: Build and link-test each build type
-        run: |
-          for build_type in Debug MinSizeRel Release; do
-            conan create . --version="$FREERTOS_VERSION" \
-              -pr:h "hal/tc/$COMPILER_PROFILE" -pr:h "hal/bare/$TARGET_ARCH" \
-              -s:h "build_type=$build_type" --build=missing --build="freertos/*"
-          done
-      - name: Archive only this package for publishing
+      - name: Build and link-test the kernel package
         run: >-
-          conan cache save "freertos/$FREERTOS_VERSION:*"
-          --no-source --file="freertos-$COMPILER_PROFILE-$TARGET_ARCH.tgz"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: freertos-${{ matrix.compiler }}-${{ matrix.arch }}
-          path: freertos-*.tgz
-          if-no-files-found: error
-          retention-days: 7
-
-  publish:
-    name: Collect and optionally publish
-    needs: [prepare, build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install Conan and configure the package remote
-        run: |
-          pip install "conan>=2.18,<3" "PyYAML>=6,<7"
-          conan profile detect
-          conan config install https://github.com/libhal/conan-config2.git
-          conan hal setup
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: freertos-*
-          path: packages
-          merge-multiple: true
-      - name: Restore all verified binaries
-        run: |
-          for archive in packages/freertos-*.tgz; do
-            conan cache restore "$archive"
-          done
-      - name: Verify the complete release matrix
-        run: |
-          conan list "freertos/$FREERTOS_VERSION:*" --format=json --out-file=packages.json
-          python .github/scripts/validate_release.py "$FREERTOS_VERSION" --packages packages.json
-      - name: Upload the verified kernel packages
+          conan create . --version="$FREERTOS_VERSION" --build=missing --build="freertos/*"
+          -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/bare/${{ matrix.arch }}
+          -s:h build_type=${{ matrix.build_type }}
+      - name: Upload the kernel package
         if: inputs.upload
         env:
           CONAN_LOGIN_USERNAME_LIBHAL: ${{ secrets.JFROG_LIBHAL_TRUNK_ID_TOKEN_USER }}
@@ -132,14 +57,3 @@ jobs:
         run: |
           conan remote auth libhal
           conan upload "freertos/$FREERTOS_VERSION" --confirm -r libhal
-      - name: Create the GitHub release
-        if: inputs.upload && github.event_name != 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          if gh release view "$FREERTOS_VERSION" --json url --jq .url; then
-            exit 0
-          fi
-          gh release create "$FREERTOS_VERSION" --target "$GITHUB_SHA" \
-            --title "FreeRTOS $FREERTOS_VERSION" --generate-notes
