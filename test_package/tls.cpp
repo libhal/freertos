@@ -18,9 +18,9 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <exception>
 #include <source_location>
+#include <stdlib.h>
 
 static_assert(configUSE_C_RUNTIME_TLS_SUPPORT == 1);
 
@@ -42,7 +42,7 @@ void check(bool condition,
 {
   if (!condition) {
     std::printf("picolibc TLS: FAIL at line %u\n", location.line());
-    std::_Exit(1);
+    _Exit(1);
   }
 }
 
@@ -146,7 +146,7 @@ void task(void* parameter)
 #ifdef FREERTOS_TEST_EXCEPTION_TLS
     std::puts("C++ exception TLS: PASS");
 #endif
-    std::_Exit(0);
+    _Exit(0);
   }
   taskEXIT_CRITICAL();
   vTaskDelete(nullptr);

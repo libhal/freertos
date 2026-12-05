@@ -22,6 +22,10 @@ from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
 class TestPackageConan(ConanFile):
     settings = "os", "arch", "compiler", "build_type"
     test_type = "explicit"
+    default_options = {
+        "prebuilt-picolibc/*:oslib": "semihost",
+        "prebuilt-picolibc/*:crt0": "semihost",
+    }
 
     def build_requirements(self):
         self.tool_requires("cmake/[^4.0.0]")
