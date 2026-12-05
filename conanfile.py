@@ -92,6 +92,7 @@ class FreeRTOS(ConanFile):
     exports_sources = "CMakeLists.txt", "LICENSE", "patches/*"
     options = {
         "FREERTOS_HEAP": [3, 4, 5],
+        "configUSE_PICOLIBC_TLS": [True, False],
         "configTICK_RATE_HZ": ["ANY"],
         "configPRIO_BITS": ["ANY"],
         "configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY": ["ANY"],
@@ -154,6 +155,7 @@ class FreeRTOS(ConanFile):
 
     default_options = {
         "FREERTOS_HEAP": 3,
+        "configUSE_PICOLIBC_TLS": True,
         "configTICK_RATE_HZ": 1000,
         "configPRIO_BITS": 4,
         "configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY": 5,
@@ -251,6 +253,10 @@ class FreeRTOS(ConanFile):
             raise ConanInvalidConfiguration(
                 "Only GCC-compatible Cortex-M ports are supported")
         self.freertos_port
+        if (self.options.configUSE_PICOLIBC_TLS and
+                self.options.configUSE_NEWLIB_REENTRANT):
+            raise ConanInvalidConfiguration(
+                "configUSE_PICOLIBC_TLS and configUSE_NEWLIB_REENTRANT select different C runtimes")
         if self.options.configUSE_TICKLESS_IDLE:
             raise ConanInvalidConfiguration(
                 "Tickless idle is not supported with application-owned tick setup")
@@ -279,6 +285,12 @@ class FreeRTOS(ConanFile):
         self.tool_requires("cmake/[^4.0.0]")
         self.tool_requires("ninja/[^1.13.1]")
 
+    def config_options(self):
+        # The standard Clang profile ships picolibc; GCC ships newlib.
+        # An explicit consumer option can override this default.
+        if self.settings.compiler == "gcc":
+            self.options.configUSE_PICOLIBC_TLS = False
+
     def configure(self):
         # The kernel is C; its binary does not depend on a C++ dialect or runtime.
         self.settings.rm_safe("compiler.cppstd")
@@ -294,6 +306,17 @@ class FreeRTOS(ConanFile):
             lines.append(f"#define {key} {value}")
         if self.options.configUSE_TIMERS:
             lines.append("#define INCLUDE_xTimerPendFunctionCall 1")
+        if self.options.configUSE_PICOLIBC_TLS:
+            lines.extend([
+                '#include <picolibc.h>',
+                '#ifndef __THREAD_LOCAL_STORAGE',
+                '#error "configUSE_PICOLIBC_TLS requires picolibc with native TLS"',
+                '#endif',
+                '/* FreeRTOS 10.6 uses the old spelling for the major version. */',
+                '#ifndef __PICOLIBC_MAJOR__',
+                '#define __PICOLIBC_MAJOR__ __PICOLIBC__',
+                '#endif',
+            ])
         lines.extend([hard_coded_freertos_config,
                      "#endif /* FREERTOS_CONFIG_H */", ""])
         return "\n".join(lines)

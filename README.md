@@ -111,17 +111,61 @@ It adds guards around the default setup bodies in the three selected ports.
 The package defines the guard privately; the function bodies and scheduler
 implementations are otherwise unchanged.
 
-## Using it with C++
+## Picolibc and C++ TLS
 
-FreeRTOS 10.6.0 includes `picolibc-freertos.h` for picolibc's task-local C
-runtime state. It is installed with this package, but this recipe does not
-enable C-runtime TLS integration.
+`configUSE_PICOLIBC_TLS` defaults to `True` for Clang, whose standard libhal
+toolchain includes picolibc, and `False` for GCC, whose standard toolchain uses
+newlib. Override this Conan option to match a custom toolchain. Enabling it
+requires picolibc built with native TLS; it cannot be combined with
+`configUSE_NEWLIB_REENTRANT`. The option is part of the package ID, and the
+installed configuration keeps the kernel and application task layouts aligned.
 
-Be warned that if you use `thread_local`, C++ exceptions, or are using a
-library that uses thread local storage or exceptions, it is up to you to ensure
-that thread local storage (TLS) is configured properly. If TLS is not
-configured correctly, any access of the thread local variable or
-`std::current_exception` will be undefined behavior.
+The kernel uses upstream `picolibc-freertos.h` unchanged. It initializes a
+separate TLS block when each static or dynamic task is created, selects the
+first task's block at scheduler startup, and selects the incoming task's block
+on every context switch. This supports native C `_Thread_local`, C++
+`thread_local`, and picolibc's task-local state such as `errno`, without using
+`configNUM_THREAD_LOCAL_STORAGE_POINTERS` slots. No application TLS hook or
+emutls shim is needed. A generated version-macro alias accommodates the
+picolibc major-version spelling expected by FreeRTOS 10.6.
+
+TLS is carved out of **each task's supplied stack**, including the idle and
+timer tasks. Stack depths must cover the executable's entire `_tls_size()`
+plus alignment padding and normal stack use. Growing the application's TLS
+image can therefore require larger stacks, without rebuilding the kernel.
+The default `configMINIMAL_STACK_SIZE` is not a TLS sizing guarantee; an
+application supplying idle-task memory must size that buffer accordingly.
+
+Deleting a task reclaims its stack and TLS storage through the normal task
+cleanup path. Upstream's TLS deinitialization hook does not run C++
+`thread_local` destructors. Use TLS objects that need no destruction, or perform
+explicit application cleanup before deleting a task. Task/ISR-safe library
+locking is a separate concern: TLS does not make arbitrary libc/C++ calls safe
+from ISRs, and an ISR must not use a task's waiter as its own.
+
+The package links a scheduler test with initialized/zero-initialized C/C++ TLS,
+64-byte alignment, lazy task-handle capture, `errno`, blocking/preemptive context
+switches, and task deletion. Run it on the emulated Cortex-M3:
+
+```sh
+conan create . --version=10.6.0 --build=missing \
+  -pr:h hal/tc/llvm-23 -pr:h hal/bare/cortex-m3 \
+  -s:h build_type=MinSizeRel -c user.freertos:run_qemu=True
+```
+
+This requires `qemu-system-arm`; CI runs the same test. Physical hardware
+verification remains necessary before treating the integration as validated
+on a particular board. GCC/newlib builds remain available but do not gain
+native C++ TLS from this option being disabled.
+
+The shipped Clang 23 libc++abi is built without threading and stores exception
+state globally ([tracking issue](https://github.com/libhal/llvm-toolchain/issues/63)).
+Enabling picolibc TLS does **not** make that exception state
+task-local. Concurrent exceptions, including yielding while unwinding or
+inside a catch handler, require a separate C++ runtime fix. To reproduce the
+remaining failure, add `-c user.freertos:test_exception_tls=True` to the QEMU
+command; that optional test checks caught and propagating exceptions across
+task switches. It currently fails with the shipped runtime.
 
 ## Contributing
 

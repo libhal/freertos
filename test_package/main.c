@@ -26,6 +26,7 @@ _Static_assert(configKERNEL_INTERRUPT_PRIORITY ==
                  (((1U << configPRIO_BITS) - 1U) << (8U - configPRIO_BITS)),
                "The kernel must use the lowest interrupt priority");
 
+#ifndef FREERTOS_TEST_TLS
 static StackType_t stack[128];
 static StaticTask_t task_storage;
 
@@ -43,8 +44,9 @@ int main(void)
   vTaskStartScheduler();
   return 0;
 }
+#endif
 
-#ifndef FREERTOS_TEST_OMIT_TICK_SETUP
+#if !defined(FREERTOS_TEST_OMIT_TICK_SETUP) && !defined(FREERTOS_TEST_TLS)
 /* Link-test stub only. Real applications must configure their timer here. */
 void vPortSetupTimerInterrupt(void)
 {
@@ -56,10 +58,15 @@ void vApplicationGetIdleTaskMemory(StaticTask_t** task,
                                    uint32_t* size)
 {
   static StaticTask_t storage;
+#ifdef FREERTOS_TEST_TLS
+  /* This executable deliberately links a large, over-aligned TLS image. */
+  static StackType_t buffer[configMINIMAL_STACK_SIZE + 512];
+#else
   static StackType_t buffer[configMINIMAL_STACK_SIZE];
+#endif
   *task = &storage;
   *stack = buffer;
-  *size = configMINIMAL_STACK_SIZE;
+  *size = sizeof(buffer) / sizeof(buffer[0]);
 }
 
 #if configUSE_TIMERS

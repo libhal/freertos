@@ -15,6 +15,7 @@
 # limitations under the License.
 
 from conan import ConanFile
+from conan.errors import ConanInvalidConfiguration
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
 
 
@@ -35,6 +36,15 @@ class TestPackageConan(ConanFile):
     def generate(self):
         tc = CMakeToolchain(self)
         tc.generator = "Ninja"
+        tc.variables["FREERTOS_TEST_PICOLIBC_TLS"] = bool(
+            self.dependencies["freertos"].options.configUSE_PICOLIBC_TLS)
+        tc.variables["FREERTOS_TEST_RUN_QEMU"] = self.conf.get(
+            "user.freertos:run_qemu", default=False, check_type=bool)
+        tc.variables["FREERTOS_TEST_EXCEPTION_TLS"] = self.conf.get(
+            "user.freertos:test_exception_tls", default=False, check_type=bool)
+        if (tc.variables["FREERTOS_TEST_RUN_QEMU"] and
+                self.settings.arch != "cortex-m3"):
+            raise ConanInvalidConfiguration("The QEMU test uses the Cortex-M3 AN385 board")
         tc.generate()
         CMakeDeps(self).generate()
 
@@ -44,5 +54,5 @@ class TestPackageConan(ConanFile):
         cmake.build()
 
     def test(self):
-        # These are baremetal link checks; starting the scheduler requires hardware.
-        pass
+        if self.conf.get("user.freertos:run_qemu", default=False, check_type=bool):
+            CMake(self).ctest(["--output-on-failure"])
