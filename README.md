@@ -21,7 +21,7 @@ libhal or bootstrap dependency. Install the current profiles once:
 conan config install https://github.com/libhal/conan-config2.git
 conan hal setup
 conan create . --version=10.6.0 --build=missing \
-  -pr:h hal/tc/gcc -pr:h hal/mcu/stm32f103c8
+  -pr:h hal/tc/gcc-15 -pr:h hal/mcu/stm32f103c8
 ```
 
 Apply the compiler profile before the target profile: the target must override
@@ -59,7 +59,7 @@ settings through Conan when a custom binary is required, for example:
 
 ```sh
 conan create . --version=10.6.0 --build=missing \
-  -pr:h hal/tc/gcc -pr:h hal/mcu/stm32f103c8 \
+  -pr:h hal/tc/gcc-15 -pr:h hal/mcu/stm32f103c8 \
   -o "freertos/*:configTICK_RATE_HZ=500" \
   -o "freertos/*:configPRIO_BITS=4"
 ```
@@ -113,12 +113,19 @@ implementations are otherwise unchanged.
 
 ## Picolibc and C++ TLS
 
-`configUSE_PICOLIBC_TLS` defaults to `True` for Clang, whose standard libhal
-toolchain includes picolibc, and `False` for GCC, whose standard toolchain uses
-newlib. Override this Conan option to match a custom toolchain. Enabling it
-requires picolibc built with native TLS; it cannot be combined with
-`configUSE_NEWLIB_REENTRANT`. The option is part of the package ID, and the
-installed configuration keeps the kernel and application task layouts aligned.
+`configUSE_PICOLIBC_TLS` defaults to `True` for both GCC and Clang. GCC builds
+use the existing `prebuilt-picolibc` package matched to the compiler version;
+Clang's toolchain includes picolibc. The dependency propagates the GCC picolibc
+compile/link settings to applications. Kernel CI and releases use GCC 15 and
+Clang 23. CI runs the Cortex-M3 QEMU test with both compilers.
+
+The distributed `prebuilt-picolibc/15` enables native TLS. The older `/14`
+runtime was built with TLS disabled and cannot supply these hooks. Use
+`hal/tc/gcc-15` for the supported GCC TLS configuration. GCC/newlib builds
+remain available with `configUSE_PICOLIBC_TLS=False`; they do not gain native
+C++ TLS. TLS cannot be combined with `configUSE_NEWLIB_REENTRANT`. The option
+is part of the package ID, and the installed configuration keeps the kernel
+and application task layouts aligned.
 
 The kernel uses upstream `picolibc-freertos.h` unchanged. It initializes a
 separate TLS block when each static or dynamic task is created, selects the
@@ -155,8 +162,8 @@ conan create . --version=10.6.0 --build=missing \
 
 This requires `qemu-system-arm`; CI runs the same test. Physical hardware
 verification remains necessary before treating the integration as validated
-on a particular board. GCC/newlib builds remain available but do not gain
-native C++ TLS from this option being disabled.
+on a particular board. Replace `hal/tc/llvm-23` with `hal/tc/gcc-15` to run the
+same test with GCC; test executables select picolibc's semihosting startup.
 
 The shipped Clang 23 libc++abi is built without threading and stores exception
 state globally ([tracking issue](https://github.com/libhal/llvm-toolchain/issues/63)).

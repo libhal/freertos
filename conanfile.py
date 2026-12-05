@@ -285,11 +285,10 @@ class FreeRTOS(ConanFile):
         self.tool_requires("cmake/[^4.0.0]")
         self.tool_requires("ninja/[^1.13.1]")
 
-    def config_options(self):
-        # The standard Clang profile ships picolibc; GCC ships newlib.
-        # An explicit consumer option can override this default.
-        if self.settings.compiler == "gcc":
-            self.options.configUSE_PICOLIBC_TLS = False
+    def requirements(self):
+        if self.settings.compiler == "gcc" and self.options.configUSE_PICOLIBC_TLS:
+            self.requires(f"prebuilt-picolibc/{self.settings.compiler.version}",
+                          transitive_headers=True, transitive_libs=True)
 
     def configure(self):
         # The kernel is C; its binary does not depend on a C++ dialect or runtime.
@@ -312,7 +311,7 @@ class FreeRTOS(ConanFile):
                 '#ifndef __THREAD_LOCAL_STORAGE',
                 '#error "configUSE_PICOLIBC_TLS requires picolibc with native TLS"',
                 '#endif',
-                '/* FreeRTOS 10.6 uses the old spelling for the major version. */',
+                '/* FreeRTOS 10.6 expects a separate major-version macro. */',
                 '#ifndef __PICOLIBC_MAJOR__',
                 '#define __PICOLIBC_MAJOR__ __PICOLIBC__',
                 '#endif',
@@ -339,6 +338,7 @@ class FreeRTOS(ConanFile):
         tc.generator = "Ninja"
         tc.variables["FREERTOS_CONFIG_DIRECTORY"] = config_directory.as_posix()
         tc.variables["FREERTOS_HEAP"] = int(str(self.options.FREERTOS_HEAP))
+        tc.variables["FREERTOS_PICOLIBC_TLS"] = bool(self.options.configUSE_PICOLIBC_TLS)
         tc.variables["FREERTOS_PORT"] = self.freertos_port
         tc.variables["FREERTOS_PORT_DIRECTORY"] = self.port_directory
         tc.generate()

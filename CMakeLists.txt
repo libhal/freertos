@@ -21,6 +21,11 @@ target_include_directories(freertos_config SYSTEM INTERFACE
   "${FREERTOS_CONFIG_DIRECTORY}")
 target_compile_definitions(freertos_config INTERFACE projCOVERAGE_TEST=0)
 
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND FREERTOS_PICOLIBC_TLS)
+  find_package(prebuilt-picolibc REQUIRED CONFIG)
+  target_link_libraries(freertos_config INTERFACE picolibc)
+endif()
+
 add_subdirectory("third_party")
 
 # Keep calls to the application hook, but omit the upstream weak setup body.
