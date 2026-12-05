@@ -14,14 +14,15 @@ actual clock frequency at runtime. No libhal dependency is required to do this.
 
 ## Building the package
 
-The kernel stays at FreeRTOS 10.6.0 and builds as a C static library. It has no
-libhal or bootstrap dependency. Install the current profiles once:
+The kernel stays at FreeRTOS 10.6.0 and builds as a C static library with
+LLVM/Clang. GCC support is deferred. It has no libhal or bootstrap dependency.
+Install the current profiles once:
 
 ```sh
 conan config install https://github.com/libhal/conan-config2.git
 conan hal setup
 conan create . --version=10.6.0 --build=missing \
-  -pr:h hal/tc/gcc-15 -pr:h hal/mcu/stm32f103c8
+  -pr:h hal/tc/llvm-23 -pr:h hal/mcu/stm32f103c8
 ```
 
 Apply the compiler profile before the target profile: the target must override
@@ -38,7 +39,7 @@ It also verifies that linking fails when the application tick setup is missing.
 ## Releasing the package
 
 Run the **Deploy 10.6.0** workflow. Leave `upload` disabled to build and link-test
-all 30 GCC/Clang, architecture, and build-type combinations without publishing.
+all 15 LLVM architecture and build-type combinations without publishing.
 
 With `upload` enabled, each matrix job uploads its package after its build and
 link tests pass. If another job fails, successful jobs may already have uploaded;
@@ -59,7 +60,7 @@ settings through Conan when a custom binary is required, for example:
 
 ```sh
 conan create . --version=10.6.0 --build=missing \
-  -pr:h hal/tc/gcc-15 -pr:h hal/mcu/stm32f103c8 \
+  -pr:h hal/tc/llvm-23 -pr:h hal/mcu/stm32f103c8 \
   -o "freertos/*:configTICK_RATE_HZ=500" \
   -o "freertos/*:configPRIO_BITS=4"
 ```
@@ -113,19 +114,11 @@ implementations are otherwise unchanged.
 
 ## Picolibc and C++ TLS
 
-`configUSE_PICOLIBC_TLS` defaults to `True` for both GCC and Clang. GCC builds
-use the existing `prebuilt-picolibc` package matched to the compiler version;
-Clang's toolchain includes picolibc. The dependency propagates the GCC picolibc
-compile/link settings to applications. Kernel CI and releases use GCC 15 and
-Clang 23. CI runs the Cortex-M3 QEMU test with both compilers.
-
-The distributed `prebuilt-picolibc/15` enables native TLS. The older `/14`
-runtime was built with TLS disabled and cannot supply these hooks. Use
-`hal/tc/gcc-15` for the supported GCC TLS configuration. GCC/newlib builds
-remain available with `configUSE_PICOLIBC_TLS=False`; they do not gain native
-C++ TLS. TLS cannot be combined with `configUSE_NEWLIB_REENTRANT`. The option
-is part of the package ID, and the installed configuration keeps the kernel
-and application task layouts aligned.
+`configUSE_PICOLIBC_TLS` defaults to `True`. The LLVM toolchain includes
+picolibc, so no separate runtime package is required. Kernel CI and releases
+use Clang 23, and CI runs the Cortex-M3 QEMU test. TLS cannot be combined with
+`configUSE_NEWLIB_REENTRANT`. The option is part of the package ID, and the
+installed configuration keeps the kernel and application task layouts aligned.
 
 The kernel uses upstream `picolibc-freertos.h` unchanged. It initializes a
 separate TLS block when each static or dynamic task is created, selects the
@@ -162,8 +155,7 @@ conan create . --version=10.6.0 --build=missing \
 
 This requires `qemu-system-arm`; CI runs the same test. Physical hardware
 verification remains necessary before treating the integration as validated
-on a particular board. Replace `hal/tc/llvm-23` with `hal/tc/gcc-15` to run the
-same test with GCC; test executables select picolibc's semihosting startup.
+on a particular board.
 
 The shipped Clang 23 libc++abi is built without threading and stores exception
 state globally ([tracking issue](https://github.com/libhal/llvm-toolchain/issues/63)).

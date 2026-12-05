@@ -249,9 +249,9 @@ class FreeRTOS(ConanFile):
         if self.settings.os != "baremetal":
             raise ConanInvalidConfiguration(
                 "Only baremetal Cortex-M targets are supported")
-        if str(self.settings.compiler) not in ("gcc", "clang"):
+        if self.settings.compiler != "clang":
             raise ConanInvalidConfiguration(
-                "Only GCC-compatible Cortex-M ports are supported")
+                "Only LLVM/Clang is supported; GCC support is deferred")
         self.freertos_port
         if (self.options.configUSE_PICOLIBC_TLS and
                 self.options.configUSE_NEWLIB_REENTRANT):
@@ -284,11 +284,6 @@ class FreeRTOS(ConanFile):
     def build_requirements(self):
         self.tool_requires("cmake/[^4.0.0]")
         self.tool_requires("ninja/[^1.13.1]")
-
-    def requirements(self):
-        if self.settings.compiler == "gcc" and self.options.configUSE_PICOLIBC_TLS:
-            self.requires(f"prebuilt-picolibc/{self.settings.compiler.version}",
-                          transitive_headers=True, transitive_libs=True)
 
     def configure(self):
         # The kernel is C; its binary does not depend on a C++ dialect or runtime.
@@ -338,7 +333,6 @@ class FreeRTOS(ConanFile):
         tc.generator = "Ninja"
         tc.variables["FREERTOS_CONFIG_DIRECTORY"] = config_directory.as_posix()
         tc.variables["FREERTOS_HEAP"] = int(str(self.options.FREERTOS_HEAP))
-        tc.variables["FREERTOS_PICOLIBC_TLS"] = bool(self.options.configUSE_PICOLIBC_TLS)
         tc.variables["FREERTOS_PORT"] = self.freertos_port
         tc.variables["FREERTOS_PORT_DIRECTORY"] = self.port_directory
         tc.generate()

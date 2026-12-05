@@ -21,11 +21,6 @@ target_include_directories(freertos_config SYSTEM INTERFACE
   "${FREERTOS_CONFIG_DIRECTORY}")
 target_compile_definitions(freertos_config INTERFACE projCOVERAGE_TEST=0)
 
-if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND FREERTOS_PICOLIBC_TLS)
-  find_package(prebuilt-picolibc REQUIRED CONFIG)
-  target_link_libraries(freertos_config INTERFACE picolibc)
-endif()
-
 add_subdirectory("third_party")
 
 # Keep calls to the application hook, but omit the upstream weak setup body.
@@ -49,6 +44,14 @@ if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
       -Wno-unsafe-buffer-usage
       -Wno-unused-macros)
   endforeach()
+  # These older heap implementations align storage manually and contain
+  # comments/masks that trigger newer Clang diagnostics. Keep exceptions local.
+  set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/portable/MemMang/heap_4.c"
+    TARGET_DIRECTORY freertos_kernel APPEND PROPERTY COMPILE_OPTIONS
+    -Wno-cast-align)
+  set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/portable/MemMang/heap_5.c"
+    TARGET_DIRECTORY freertos_kernel APPEND PROPERTY COMPILE_OPTIONS
+    -Wno-documentation -Wno-sign-conversion)
 endif()
 
 install(TARGETS freertos_kernel freertos_kernel_port ARCHIVE DESTINATION lib)

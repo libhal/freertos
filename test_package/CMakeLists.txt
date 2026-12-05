@@ -31,13 +31,8 @@ if(FREERTOS_TEST_PICOLIBC_TLS)
   endif()
   target_link_libraries(test_package_tls PRIVATE freertos)
   # MPS2 AN385 memory map, using the toolchain's picolibcpp.ld and CRT.
-  # GCC's script puts vectors in flash; Clang has a separate boot region at 0.
-  set(test_flash_origin 0x1000)
-  if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
-    set(test_flash_origin 0)
-  endif()
   target_link_options(test_package_tls PRIVATE
-    "-Wl,--defsym=__flash=${test_flash_origin}" -Wl,--defsym=__flash_size=0x3ff000
+    -Wl,--defsym=__flash=0x1000 -Wl,--defsym=__flash_size=0x3ff000
     -Wl,--defsym=__ram=0x20000000 -Wl,--defsym=__ram_size=0x400000)
 endif()
 
