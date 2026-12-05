@@ -65,3 +65,11 @@ jobs:
           -s:h build_type=${{ matrix.build_type || 'MinSizeRel' }}
           -o "freertos/*:FREERTOS_HEAP=${{ matrix.heap || 3 }}"
           -o "freertos/*:configUSE_TIMERS=${{ matrix.timers || 'False' }}"
+      - name: Exercise picolibc TLS across real task switches in QEMU
+        if: matrix.compiler == 'llvm-23' && matrix.arch == 'cortex-m3' && matrix.configuration == 'default'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-arm
+          conan test test_package freertos/10.6.0 \
+            -pr:h hal/tc/llvm-23 -pr:h hal/bare/cortex-m3 \
+            -s:h build_type=MinSizeRel -c user.freertos:run_qemu=True

@@ -21,6 +21,34 @@ add_executable(test_package_cpp main.cpp)
 target_link_libraries(test_package_c PRIVATE freertos)
 target_link_libraries(test_package_cpp PRIVATE freertos)
 
+if(FREERTOS_TEST_PICOLIBC_TLS)
+  # A real scheduler test, linked even when QEMU execution is not requested.
+  add_executable(test_package_tls tls.cpp tls.c main.c)
+  target_compile_features(test_package_tls PRIVATE cxx_std_20)
+  target_compile_definitions(test_package_tls PRIVATE FREERTOS_TEST_TLS)
+  if(FREERTOS_TEST_EXCEPTION_TLS)
+    target_compile_definitions(test_package_tls PRIVATE FREERTOS_TEST_EXCEPTION_TLS)
+  endif()
+  target_link_libraries(test_package_tls PRIVATE freertos)
+  # MPS2 AN385 memory map, using the toolchain's picolibcpp.ld and CRT.
+  target_link_options(test_package_tls PRIVATE
+    -Wl,--defsym=__flash=0x1000 -Wl,--defsym=__flash_size=0x3ff000
+    -Wl,--defsym=__ram=0x20000000 -Wl,--defsym=__ram_size=0x400000)
+endif()
+
+if(FREERTOS_TEST_RUN_QEMU)
+  if(NOT FREERTOS_TEST_PICOLIBC_TLS)
+    message(FATAL_ERROR "The QEMU TLS test requires configUSE_PICOLIBC_TLS=True")
+  endif()
+  find_program(QEMU_SYSTEM_ARM qemu-system-arm REQUIRED)
+  enable_testing()
+  add_test(NAME picolibc_tls COMMAND "${QEMU_SYSTEM_ARM}"
+    -machine mps2-an385 -nographic -monitor none -serial none -no-reboot
+    -semihosting-config enable=on,target=native
+    -kernel $<TARGET_FILE:test_package_tls>)
+  set_tests_properties(picolibc_tls PROPERTIES TIMEOUT 30)
+endif()
+
 # Enforce the application integration contract with a real executable link.
 # Cross toolchains normally set STATIC_LIBRARY for compiler detection.
 set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
