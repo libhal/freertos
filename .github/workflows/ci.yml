@@ -30,7 +30,8 @@ jobs:
       fail-fast: false
       matrix:
         compiler: [llvm-23]
-        version: ["10.6.0", "11.3.3"]
+        # Test the current kernel routinely; older releases have manual workflows.
+        version: ["11.3.3"]
         # Each version/compiler runs the same configurations.
         configuration:
           - name: cortex-m0
