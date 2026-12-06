@@ -51,11 +51,25 @@ Run the **Deploy 11.3.3** workflow. Leave `upload` disabled to build and link-te
 all 15 LLVM architecture and build-type combinations without publishing.
 The separate **Deploy 10.6.0** workflow remains available for that version.
 
-With `upload` enabled, each matrix job uploads its package after its build and
-link tests pass. If another job fails, successful jobs may already have uploaded;
-rerun the failed jobs to complete publication. Uploading requires
+Each kernel/compiler pair runs in one job. Conan and the toolchain are set up
+once, then all five architectures and three build types are built sequentially.
+Every configuration still runs the C/C++ consumer and missing-tick-hook link
+checks. Routine CI similarly batches its eight configurations and runs the
+Cortex-M3 QEMU test and libhal v5 demo build once per kernel/compiler pair.
+
+With `upload` enabled, the job uploads the kernel packages together after all
+of its build and link checks pass. An upload can still publish only part of a
+release before failing; retrying it is safe. Uploading requires
 `JFROG_LIBHAL_TRUNK_ID_TOKEN_USER` and `JFROG_LIBHAL_TRUNK_ID_TOKEN` as repository
 or organization secrets. Package versions follow upstream kernel versions.
+
+## libhal v5 demo
+
+The standalone [`demos/`](demos/README.md) application uses C++23 modules,
+application-owned static tasks, and the FreeRTOS waiter provider. It blinks an
+LED from one task and wakes another through a libhal timer interrupt and a task
+notification. The STM32F103C8 platform configures the scheduler tick from the
+running CPU clock without changing the kernel binary.
 
 ## Kernel configuration
 
