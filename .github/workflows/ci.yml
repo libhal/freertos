@@ -1,4 +1,4 @@
-# Copyright 2024 - 2025 Khalil Estell and the libhal contributors
+# Copyright 2024 - 2026 Khalil Estell and the libhal contributors
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -24,32 +24,37 @@ on:
 
 jobs:
   package:
+    name: ${{ matrix.version }} / ${{ matrix.compiler }} / ${{ matrix.configuration.name }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         compiler: [llvm-23]
-        arch: [cortex-m0, cortex-m0plus, cortex-m3, cortex-m4, cortex-m4f]
-        configuration: [default]
-        include:
-          - configuration: heap4-timers
-            compiler: llvm-23
+        version: ["10.6.0", "11.3.3"]
+        # Each version/compiler runs the same configurations.
+        configuration:
+          - name: cortex-m0
+            arch: cortex-m0
+          - name: cortex-m0plus
+            arch: cortex-m0plus
+          - name: cortex-m3
+            arch: cortex-m3
+            qemu: true
+          - name: cortex-m4
+            arch: cortex-m4
+          - name: cortex-m4f
+            arch: cortex-m4f
+          - name: heap4-timers
             arch: cortex-m3
             heap: 4
             timers: "True"
-          - configuration: heap5-timers
-            compiler: llvm-23
+          - name: heap5-timers
             arch: cortex-m3
             heap: 5
             timers: "True"
-          - configuration: debug
-            compiler: llvm-23
+          - name: debug
             arch: cortex-m3
             build_type: Debug
-          - configuration: legacy
-            compiler: llvm-23
-            arch: cortex-m3
-            version: "10.6.0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -63,17 +68,17 @@ jobs:
           conan hal setup
       - name: Package the kernel and link C/C++ consumers
         run: >-
-          conan create . --version=${{ matrix.version || '11.3.3' }} --build=missing
+          conan create . --version=${{ matrix.version }} --build=missing
           -pr:h hal/tc/${{ matrix.compiler }}
-          -pr:h hal/bare/${{ matrix.arch }}
-          -s:h build_type=${{ matrix.build_type || 'MinSizeRel' }}
-          -o "freertos/*:FREERTOS_HEAP=${{ matrix.heap || 3 }}"
-          -o "freertos/*:configUSE_TIMERS=${{ matrix.timers || 'False' }}"
+          -pr:h hal/bare/${{ matrix.configuration.arch }}
+          -s:h build_type=${{ matrix.configuration.build_type || 'MinSizeRel' }}
+          -o "freertos/*:FREERTOS_HEAP=${{ matrix.configuration.heap || 3 }}"
+          -o "freertos/*:configUSE_TIMERS=${{ matrix.configuration.timers || 'False' }}"
       - name: Exercise picolibc TLS across real task switches in QEMU
-        if: matrix.arch == 'cortex-m3' && (matrix.configuration == 'default' || matrix.configuration == 'legacy')
+        if: matrix.configuration.qemu
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-arm
-          conan test test_package freertos/${{ matrix.version || '11.3.3' }} \
+          conan test test_package freertos/${{ matrix.version }} \
             -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/bare/cortex-m3 \
             -s:h build_type=MinSizeRel -c user.freertos:run_qemu=True
