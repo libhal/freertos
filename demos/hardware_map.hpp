@@ -1,4 +1,4 @@
-// Copyright 2026 Khalil Estell and the libhal contributors
+// Copyright 2024 - 2025 Khalil Estell and the libhal contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,16 +12,23 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-export module freertos_demos;
+#pragma once
 
-import hal;
+#include <libhal/functional.hpp>
+#include <libhal/output_pin.hpp>
+#include <libhal/steady_clock.hpp>
 
-export namespace resources {
-hal::static_ref<hal::output_pin> status_led();
-hal::static_ref<hal::steady_clock> clock();
-hal::static_ref<hal::serial> console();
-hal::static_ref<hal::timed_interrupt> timer();
-}  // namespace resources
+struct hardware_map_t
+{
+  hal::output_pin* led;
+  hal::steady_clock* clock;
+  hal::callback<void()> reset;
+};
 
-export void initialize_platform();
-export void application();
+// Each application function must implement this function
+void
+application(hardware_map_t& p_map);
+
+// Platform source files must be implement this function
+hardware_map_t
+initialize_platform();
