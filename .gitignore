@@ -57,6 +57,3 @@ conanbuildinfo.txt
 
 # CMake
 CMakeUserPresets.json
-
-# Python helper caches
-__pycache__/

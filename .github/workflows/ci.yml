@@ -44,8 +44,6 @@ jobs:
           conan profile detect
           conan config install https://github.com/libhal/conan-config2.git
           conan hal setup
-      - name: Check the batched build driver
-        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
       - name: Package the kernel and link C/C++ consumers
         run: bash .github/scripts/build_kernel.sh check '${{ matrix.version }}' '${{ matrix.compiler }}'
       - name: Exercise picolibc TLS across real task switches in QEMU
@@ -55,20 +53,3 @@ jobs:
           conan test test_package freertos/${{ matrix.version }} \
             -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/bare/cortex-m3 \
             -s:h build_type=MinSizeRel -c user.freertos:run_qemu=True
-      - name: Check out the unreleased v2 waiter provider
-        uses: actions/checkout@v4
-        with:
-          repository: libhal/libhal-freertos
-          ref: ee639564a7600ddc223b53e87e0cd12afb9a86df
-          path: build/libhal-freertos
-      - name: Build the v2 waiter provider for this kernel
-        run: >-
-          conan create build/libhal-freertos/v2 --version=latest --build=missing
-          --build="libhal-freertos/*"
-          -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/mcu/stm32f103c8
-          -o freertos_version=${{ matrix.version }}
-      - name: Build the libhal v5 hardware demo
-        run: >-
-          conan build demos --build=missing
-          -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/mcu/stm32f103c8
-          -o freertos_version=${{ matrix.version }}
