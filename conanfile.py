@@ -1,4 +1,4 @@
-# Copyright 2024 - 2025 Khalil Estell and the libhal contributors
+# Copyright 2024 - 2026 Khalil Estell and the libhal contributors
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -15,6 +15,7 @@
 from conan import ConanFile
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
 from conan.tools.files import apply_conandata_patches, get, copy, save
+from conan.tools.scm import Version
 from conan.errors import ConanInvalidConfiguration
 from pathlib import Path
 
@@ -24,6 +25,8 @@ hard_coded_freertos_config = """
 #define configUSE_ALTERNATIVE_API               0
 #define configENABLE_BACKWARD_COMPATIBILITY     0
 #define configAPPLICATION_ALLOCATED_HEAP        0
+#define configENABLE_MPU                        0
+#define configNUMBER_OF_CORES                   1
 
 #define configSUPPORT_STATIC_ALLOCATION         1
 #define configSUPPORT_DYNAMIC_ALLOCATION        1
@@ -306,7 +309,7 @@ class FreeRTOS(ConanFile):
                 '#ifndef __THREAD_LOCAL_STORAGE',
                 '#error "configUSE_PICOLIBC_TLS requires picolibc with native TLS"',
                 '#endif',
-                '/* FreeRTOS 10.6 expects a separate major-version macro. */',
+                '/* The upstream TLS helper expects a major-version macro. */',
                 '#ifndef __PICOLIBC_MAJOR__',
                 '#define __PICOLIBC_MAJOR__ __PICOLIBC__',
                 '#endif',
@@ -352,5 +355,8 @@ class FreeRTOS(ConanFile):
              dst=str(Path(self.package_folder) / "licenses" / "freertos"))
 
     def package_info(self):
-        self.cpp_info.libs = ["freertos_kernel", "freertos_kernel_port"]
+        self.cpp_info.libs = ["freertos_kernel"]
+        # FreeRTOS 11 embeds the port OBJECT library in the kernel archive.
+        if Version(str(self.version)) < "11.0.0":
+            self.cpp_info.libs.append("freertos_kernel_port")
         self.cpp_info.set_property("cmake_target_name", "freertos")

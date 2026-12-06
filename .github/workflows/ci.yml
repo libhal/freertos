@@ -46,6 +46,10 @@ jobs:
             compiler: llvm-23
             arch: cortex-m3
             build_type: Debug
+          - configuration: legacy
+            compiler: llvm-23
+            arch: cortex-m3
+            version: "10.6.0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -59,17 +63,17 @@ jobs:
           conan hal setup
       - name: Package the kernel and link C/C++ consumers
         run: >-
-          conan create . --version=10.6.0 --build=missing
+          conan create . --version=${{ matrix.version || '11.3.3' }} --build=missing
           -pr:h hal/tc/${{ matrix.compiler }}
           -pr:h hal/bare/${{ matrix.arch }}
           -s:h build_type=${{ matrix.build_type || 'MinSizeRel' }}
           -o "freertos/*:FREERTOS_HEAP=${{ matrix.heap || 3 }}"
           -o "freertos/*:configUSE_TIMERS=${{ matrix.timers || 'False' }}"
       - name: Exercise picolibc TLS across real task switches in QEMU
-        if: matrix.arch == 'cortex-m3' && matrix.configuration == 'default'
+        if: matrix.arch == 'cortex-m3' && (matrix.configuration == 'default' || matrix.configuration == 'legacy')
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-arm
-          conan test test_package freertos/10.6.0 \
+          conan test test_package freertos/${{ matrix.version || '11.3.3' }} \
             -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/bare/cortex-m3 \
             -s:h build_type=MinSizeRel -c user.freertos:run_qemu=True

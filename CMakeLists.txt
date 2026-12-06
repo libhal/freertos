@@ -28,9 +28,9 @@ add_subdirectory("third_party")
 target_compile_definitions(freertos_kernel_port PRIVATE
   LIBHAL_FREERTOS_APPLICATION_TICK=1)
 
-# FreeRTOS 10.6.0 enables -Weverything for Clang. These diagnostics describe
-# intentional C/assembly interfaces and upstream formatting, or checks added
-# after this release. Scope the exceptions to upstream targets and keep -Werror.
+# Older FreeRTOS releases enable -Weverything for Clang. These diagnostics describe
+# intentional C/assembly interfaces and upstream formatting, or newer compiler
+# checks. Scope exceptions to upstream targets; retain upstream's -Werror.
 if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
   foreach(target freertos_kernel freertos_kernel_port)
     target_compile_options(${target} PRIVATE

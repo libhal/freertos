@@ -1,0 +1,24 @@
+name: 🚀 Deploy 11.3.3
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Upload packages to the libhal Conan remote
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freertos-release-11.3.3
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/deploy_version.yml
+    with:
+      version: 11.3.3
+      upload: ${{ inputs.upload }}
+    secrets: inherit

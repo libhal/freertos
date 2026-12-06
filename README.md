@@ -14,14 +14,15 @@ actual clock frequency at runtime. No libhal dependency is required to do this.
 
 ## Building the package
 
-The kernel stays at FreeRTOS 10.6.0 and builds as a C static library with
-LLVM/Clang. GCC support is deferred. It has no libhal or bootstrap dependency.
+The package supports FreeRTOS **11.3.3** and retains **10.6.0** for existing
+applications. Both build as C static libraries with LLVM/Clang. GCC support
+is deferred. There is no libhal or bootstrap dependency.
 Install the current profiles once:
 
 ```sh
 conan config install https://github.com/libhal/conan-config2.git
 conan hal setup
-conan create . --version=10.6.0 --build=missing \
+conan create . --version=11.3.3 --build=missing \
   -pr:h hal/tc/llvm-23 -pr:h hal/mcu/stm32f103c8
 ```
 
@@ -30,16 +31,25 @@ the compiler profile's native OS and architecture. Generic kernel packages can
 use `hal/bare/cortex-m3` instead of an MCU profile. Supported architectures are
 `cortex-m0`, `cortex-m0plus`, `cortex-m3`, `cortex-m4`, and `cortex-m4f`.
 The non-FPU Cortex-M4 uses the Cortex-M3 port.
+The distribution is explicitly single-core and non-MPU
+(`configNUMBER_OF_CORES=1`, `configENABLE_MPU=0`).
 
 Conan supplies CMake and Ninja as build tools; the compiler comes from the
 profile. The package test compiles and links both C and C++ consumers, including
 task creation and scheduler startup. These executables are not run on the host.
 It also verifies that linking fails when the application tick setup is missing.
 
+When switching kernel versions, rebuild consumers against the selected
+package's headers and generated configuration; kernel task layouts are not an
+ABI shared between 10.x and 11.x. FreeRTOS 11 embeds the port objects in
+`libfreertos_kernel.a`; the 10.6.0 package has separate kernel and port archives.
+Linking the `freertos` CMake target handles either layout.
+
 ## Releasing the package
 
-Run the **Deploy 10.6.0** workflow. Leave `upload` disabled to build and link-test
+Run the **Deploy 11.3.3** workflow. Leave `upload` disabled to build and link-test
 all 15 LLVM architecture and build-type combinations without publishing.
+The separate **Deploy 10.6.0** workflow remains available for that version.
 
 With `upload` enabled, each matrix job uploads its package after its build and
 link tests pass. If another job fails, successful jobs may already have uploaded;
@@ -59,7 +69,7 @@ and an unshifted maximum syscall interrupt priority of 5. Override kernel
 settings through Conan when a custom binary is required, for example:
 
 ```sh
-conan create . --version=10.6.0 --build=missing \
+conan create . --version=11.3.3 --build=missing \
   -pr:h hal/tc/llvm-23 -pr:h hal/mcu/stm32f103c8 \
   -o "freertos/*:configTICK_RATE_HZ=500" \
   -o "freertos/*:configPRIO_BITS=4"
@@ -106,11 +116,12 @@ component reconfigure that timer while the scheduler is running.
 
 Tickless idle is unsupported and is rejected by the recipe.
 
-The sole upstream source patch is
-[`patches/0001-application-owned-tick.patch`](patches/0001-application-owned-tick.patch).
-It adds guards around the default setup bodies in the three selected ports.
-The package defines the guard privately; the function bodies and scheduler
-implementations are otherwise unchanged.
+Each kernel version has a small source patch:
+[10.6.0](patches/0001-application-owned-tick.patch) and
+[11.3.3](patches/0002-11.3-application-owned-tick.patch).
+They add the same guards around the default setup bodies in the three selected
+ports. The package defines the guard privately; the function bodies and
+scheduler implementations are otherwise unchanged.
 
 ## Picolibc and C++ TLS
 
@@ -127,7 +138,8 @@ on every context switch. This supports native C `_Thread_local`, C++
 `thread_local`, and picolibc's task-local state such as `errno`, without using
 `configNUM_THREAD_LOCAL_STORAGE_POINTERS` slots. No application TLS hook or
 emutls shim is needed. A generated version-macro alias accommodates the
-picolibc major-version spelling expected by FreeRTOS 10.6.
+picolibc major-version spelling expected by the upstream TLS helper in both
+supported kernel versions.
 
 TLS is carved out of **each task's supplied stack**, including the idle and
 timer tasks. Stack depths must cover the executable's entire `_tls_size()`
@@ -148,7 +160,7 @@ The package links a scheduler test with initialized/zero-initialized C/C++ TLS,
 switches, and task deletion. Run it on the emulated Cortex-M3:
 
 ```sh
-conan create . --version=10.6.0 --build=missing \
+conan create . --version=11.3.3 --build=missing \
   -pr:h hal/tc/llvm-23 -pr:h hal/bare/cortex-m3 \
   -s:h build_type=MinSizeRel -c user.freertos:run_qemu=True
 ```
