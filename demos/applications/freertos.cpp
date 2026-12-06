@@ -1,4 +1,4 @@
-// Copyright 2024 - 2025 Khalil Estell and the libhal contributors
+// Copyright 2026 Khalil Estell and the libhal contributors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,50 +12,130 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+module;
 #include <FreeRTOS.h>
 #include <task.h>
 
-#include <libhal-util/serial.hpp>
-#include <libhal-util/steady_clock.hpp>
+module freertos_demos;
 
-#include "../hardware_map.hpp"
+import std;
+import hal;
+import hal.util;
+import hal.freertos;
 
-std::array<StackType_t, 256> stack;
+namespace {
+// Stacks include the executable's entire picolibc TLS image and normal calls.
+// Every task, including idle, uses application-owned static storage.
+constexpr std::size_t stack_words = 768;
+std::array<std::array<StackType_t, stack_words>, 2> stacks{};
+std::array<StaticTask_t, 2> controls{};
+std::atomic<std::uint32_t> blinks = 0;
 
-void
-blinker(void* p_hardware_map) noexcept
+void blinker(void*)
 {
-  auto& hardware = *reinterpret_cast<hardware_map_t*>(p_hardware_map);
-
+  using namespace std::chrono_literals;
+  auto led = resources::status_led();
   while (true) {
-    hardware.led->level(true);
-    vTaskDelay(500);
-    hardware.led->level(false);
-    vTaskDelay(500);
+    led->level(not led->level());
+    blinks.fetch_add(1, std::memory_order_relaxed);
+    // This automatically gets the calling task's TLS waiter and blocks it.
+    hal::sleep_for(500ms);
   }
 }
 
-TaskHandle_t xHandle = NULL;
-/* Structure that will hold the TCB of the task being created. */
-StaticTask_t xTaskBuffer;
+class timer_completion final : public hal::timed_callback
+{
+public:
+  void callback() noexcept override
+  {
+    // hal.freertos selects the FromISR notification API and requests PendSV.
+    completion.notify();
+  }
 
-void
-application(hardware_map_t& p_map)
+  hal::notifier completion;
+};
+
+void timer_worker(void*)
 {
   using namespace std::chrono_literals;
-  using namespace hal::literals;
+  auto console = resources::console();
+  auto timer = resources::timer();
+  auto clock = resources::clock();
+  timer_completion callback;
+  auto const subscription = timer->on_expire(callback);
+  thread_local std::uint32_t wakeups = 0;
+  hal::write(*console, "FreeRTOS + libhal v5: static tasks, TLS waiters\r\n");
 
-  /* Create the task without using any dynamic memory allocation. */
-  xHandle = xTaskCreateStatic(
-    blinker,       /* Function that implements the task. */
-    "blinker",     /* Text name for the task. */
-    stack.size(),  /* Number of indexes in the xStack array. */
-    &p_map,        /* Parameter passed into the task. */
-    4,             /* Priority at which the task is created. */
-    stack.data(),  /* Array to use as the task's stack. */
-    &xTaskBuffer); /* Variable to hold the task's data structure. */
+  auto previous_blinks = blinks.load(std::memory_order_relaxed);
+  while (true) {
+    auto const start = clock->uptime();
+    {
+      hal::notifier::scope operation(callback.completion,
+                                     [timer]() noexcept { timer->cancel(); });
+      timer->schedule(100ms);
+      // Recheck the hardware after waking; a wakeup can also be spurious.
+      while (timer->scheduled()) {
+        if (not operation.block_for(1s)) {
+          hal::write(*console, "FAIL timer notification timeout\r\n");
+          std::terminate();
+        }
+      }
+    }
+    auto const elapsed = clock->uptime() - start;
+    if ((elapsed < hal::cycles_per(clock->frequency(), 95ms)) or
+        (elapsed > hal::cycles_per(clock->frequency(), 500ms))) {
+      hal::write(*console, "FAIL timer duration\r\n");
+      std::terminate();
+    }
+    ++wakeups;
+    if ((wakeups % 10) == 0) {
+      auto const current_blinks = blinks.load(std::memory_order_relaxed);
+      if (current_blinks == previous_blinks) {
+        hal::write(*console, "FAIL blinker task did not run\r\n");
+        std::terminate();
+      }
+      previous_blinks = current_blinks;
+      hal::print<96>(
+        *console,
+        "PASS timer ISR -> task notification: wakeups=%lu blinks=%lu\r\n",
+        static_cast<unsigned long>(wakeups),
+        static_cast<unsigned long>(current_blinks));
+    }
+  }
+}
+}  // namespace
 
-  /* Start the RTOS scheduler, this function should not return as it causes the
-  execution context to change from main() to one of the created tasks. */
+void application()
+{
+  hal::freertos::install_waiter_provider();
+  auto const blink = xTaskCreateStatic(blinker,
+                                       "blinker",
+                                       stacks[0].size(),
+                                       nullptr,
+                                       1,
+                                       stacks[0].data(),
+                                       &controls[0]);
+  auto const worker = xTaskCreateStatic(timer_worker,
+                                        "timer",
+                                        stacks[1].size(),
+                                        nullptr,
+                                        2,
+                                        stacks[1].data(),
+                                        &controls[1]);
+  if ((blink == nullptr) or (worker == nullptr)) {
+    std::terminate();
+  }
   vTaskStartScheduler();
+  std::terminate();
+}
+
+extern "C" void vApplicationGetIdleTaskMemory(StaticTask_t** p_control,
+                                              StackType_t** p_stack,
+                                              configSTACK_DEPTH_TYPE* p_depth)
+{
+  static StaticTask_t control;
+  static std::array<StackType_t, 512> stack{};
+  *p_control = &control;
+  *p_stack = stack.data();
+  *p_depth = stack.size();
 }

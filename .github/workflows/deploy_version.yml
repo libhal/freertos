@@ -31,8 +31,6 @@ jobs:
       fail-fast: false
       matrix:
         compiler: [llvm-23]
-        arch: [cortex-m0, cortex-m0plus, cortex-m3, cortex-m4, cortex-m4f]
-        build_type: [Debug, MinSizeRel, Release]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -44,16 +42,13 @@ jobs:
           conan profile detect
           conan config install https://github.com/libhal/conan-config2.git
           conan hal setup
-      - name: Build and link-test the kernel package
-        run: >-
-          conan create . --version="$FREERTOS_VERSION" --build=missing --build="freertos/*"
-          -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/bare/${{ matrix.arch }}
-          -s:h build_type=${{ matrix.build_type }}
+      - name: Build and link-test all kernel packages
+        run: bash .github/scripts/build_kernel.sh release "$FREERTOS_VERSION" '${{ matrix.compiler }}'
       - name: Upload the kernel package
         if: inputs.upload
         env:
           CONAN_LOGIN_USERNAME_LIBHAL: ${{ secrets.JFROG_LIBHAL_TRUNK_ID_TOKEN_USER }}
           CONAN_PASSWORD_LIBHAL: ${{ secrets.JFROG_LIBHAL_TRUNK_ID_TOKEN }}
         run: |
-          conan remote auth libhal
+          conan remote auth libhal --force
           conan upload "freertos/$FREERTOS_VERSION" --confirm -r libhal

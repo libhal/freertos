@@ -24,38 +24,15 @@ on:
 
 jobs:
   package:
-    name: ${{ matrix.version }} / ${{ matrix.compiler }} / ${{ matrix.configuration.name }}
+    name: ${{ matrix.version }} / ${{ matrix.compiler }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         compiler: [llvm-23]
         # Test the current kernel routinely; older releases have manual workflows.
         version: ["11.3.3"]
-        # Each version/compiler runs the same configurations.
-        configuration:
-          - name: cortex-m0
-            arch: cortex-m0
-          - name: cortex-m0plus
-            arch: cortex-m0plus
-          - name: cortex-m3
-            arch: cortex-m3
-            qemu: true
-          - name: cortex-m4
-            arch: cortex-m4
-          - name: cortex-m4f
-            arch: cortex-m4f
-          - name: heap4-timers
-            arch: cortex-m3
-            heap: 4
-            timers: "True"
-          - name: heap5-timers
-            arch: cortex-m3
-            heap: 5
-            timers: "True"
-          - name: debug
-            arch: cortex-m3
-            build_type: Debug
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -67,19 +44,31 @@ jobs:
           conan profile detect
           conan config install https://github.com/libhal/conan-config2.git
           conan hal setup
+      - name: Check the batched build driver
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
       - name: Package the kernel and link C/C++ consumers
-        run: >-
-          conan create . --version=${{ matrix.version }} --build=missing
-          -pr:h hal/tc/${{ matrix.compiler }}
-          -pr:h hal/bare/${{ matrix.configuration.arch }}
-          -s:h build_type=${{ matrix.configuration.build_type || 'MinSizeRel' }}
-          -o "freertos/*:FREERTOS_HEAP=${{ matrix.configuration.heap || 3 }}"
-          -o "freertos/*:configUSE_TIMERS=${{ matrix.configuration.timers || 'False' }}"
+        run: bash .github/scripts/build_kernel.sh check '${{ matrix.version }}' '${{ matrix.compiler }}'
       - name: Exercise picolibc TLS across real task switches in QEMU
-        if: matrix.configuration.qemu
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-arm
           conan test test_package freertos/${{ matrix.version }} \
             -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/bare/cortex-m3 \
             -s:h build_type=MinSizeRel -c user.freertos:run_qemu=True
+      - name: Check out the unreleased v2 waiter provider
+        uses: actions/checkout@v4
+        with:
+          repository: libhal/libhal-freertos
+          ref: ee639564a7600ddc223b53e87e0cd12afb9a86df
+          path: build/libhal-freertos
+      - name: Build the v2 waiter provider for this kernel
+        run: >-
+          conan create build/libhal-freertos/v2 --version=latest --build=missing
+          --build="libhal-freertos/*"
+          -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/mcu/stm32f103c8
+          -o freertos_version=${{ matrix.version }}
+      - name: Build the libhal v5 hardware demo
+        run: >-
+          conan build demos --build=missing
+          -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/mcu/stm32f103c8
+          -o freertos_version=${{ matrix.version }}
