@@ -1,0 +1,56 @@
+Require the application timer hook while retaining the upstream port code.
+
+--- a/portable/GCC/ARM_CM0/port.c
++++ b/portable/GCC/ARM_CM0/port.c
+@@ -613,6 +613,7 @@
+ 
+ /*-----------------------------------------------------------*/
+ 
++#ifndef LIBHAL_FREERTOS_APPLICATION_TICK
+ __attribute__( ( weak ) ) void vPortSetupTimerInterrupt( void ) /* PRIVILEGED_FUNCTION */
+ {
+     /* Calculate the constants required to configure the tick interrupt. */
+@@ -639,6 +640,7 @@
+     portNVIC_SYSTICK_LOAD_REG = ( configSYSTICK_CLOCK_HZ / configTICK_RATE_HZ ) - 1UL;
+     portNVIC_SYSTICK_CTRL_REG = portNVIC_SYSTICK_CLK_BIT_CONFIG | portNVIC_SYSTICK_INT_BIT | portNVIC_SYSTICK_ENABLE_BIT;
+ }
++#endif /* LIBHAL_FREERTOS_APPLICATION_TICK */
+ 
+ /*-----------------------------------------------------------*/
+ 
+--- a/portable/GCC/ARM_CM3/port.c
++++ b/portable/GCC/ARM_CM3/port.c
+@@ -740,6 +740,7 @@
+  * Setup the systick timer to generate the tick interrupts at the required
+  * frequency.
+  */
++#ifndef LIBHAL_FREERTOS_APPLICATION_TICK
+ __attribute__( ( weak ) ) void vPortSetupTimerInterrupt( void )
+ {
+     /* Calculate the constants required to configure the tick interrupt. */
+@@ -759,6 +760,7 @@
+     portNVIC_SYSTICK_LOAD_REG = ( configSYSTICK_CLOCK_HZ / configTICK_RATE_HZ ) - 1UL;
+     portNVIC_SYSTICK_CTRL_REG = ( portNVIC_SYSTICK_CLK_BIT_CONFIG | portNVIC_SYSTICK_INT_BIT | portNVIC_SYSTICK_ENABLE_BIT );
+ }
++#endif /* LIBHAL_FREERTOS_APPLICATION_TICK */
+ /*-----------------------------------------------------------*/
+ 
+ #if ( configASSERT_DEFINED == 1 )
+--- a/portable/GCC/ARM_CM4F/port.c
++++ b/portable/GCC/ARM_CM4F/port.c
+@@ -809,6 +809,7 @@
+  * Setup the systick timer to generate the tick interrupts at the required
+  * frequency.
+  */
++#ifndef LIBHAL_FREERTOS_APPLICATION_TICK
+ __attribute__( ( weak ) ) void vPortSetupTimerInterrupt( void )
+ {
+     /* Calculate the constants required to configure the tick interrupt. */
+@@ -828,6 +829,7 @@
+     portNVIC_SYSTICK_LOAD_REG = ( configSYSTICK_CLOCK_HZ / configTICK_RATE_HZ ) - 1UL;
+     portNVIC_SYSTICK_CTRL_REG = ( portNVIC_SYSTICK_CLK_BIT_CONFIG | portNVIC_SYSTICK_INT_BIT | portNVIC_SYSTICK_ENABLE_BIT );
+ }
++#endif /* LIBHAL_FREERTOS_APPLICATION_TICK */
+ /*-----------------------------------------------------------*/
+ 
+ /* This is a naked function. */

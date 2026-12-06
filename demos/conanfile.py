@@ -23,6 +23,6 @@ class demos(ConanFile):
         bootstrap = self.python_requires["libhal-bootstrap"]
         bootstrap.module.add_demo_requirements(self)
 
-        self.requires("freertos/10.6.0", options={
+        self.requires("freertos/11.3.3", options={
             "configUSE_IDLE_HOOK": True
         })
