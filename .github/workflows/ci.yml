@@ -25,7 +25,7 @@ on:
 jobs:
   package:
     name: ${{ matrix.version }} / ${{ matrix.compiler }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -50,73 +50,20 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-arm
+          qemu-system-arm --version
           conan test test_package freertos/${{ matrix.version }} \
             -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/bare/cortex-m3 \
             -s:h build_type=MinSizeRel -c user.freertos:run_qemu=True
-      - name: Install prebuilt QEMU 10.0.2 alongside the system emulator
+      - name: Exercise application-owned tickless idle in QEMU
         run: |
-          sudo apt-get install -y \
-            libbpf1 libcapstone4 libfdt1 libfuse3-3 libglib2.0-0t64 \
-            libgmp10 libgnutls30t64 libhogweed6t64 libibverbs1 libnettle8t64 \
-            libnuma1 libpixman-1-0 libpmem1 libpng16-16t64 librdmacm1t64 \
-            libsasl2-2 libseccomp2 libslirp0 libudev1 liburing2 libvdeplug2t64 \
-            libzstd1 zlib1g
-          curl --fail --location --retry 3 \
-            'https://deb.debian.org/debian/pool/main/q/qemu/qemu-system-arm_10.0.2+ds-2+deb13u1~bpo12+1_amd64.deb' \
-            --output "$RUNNER_TEMP/qemu10.deb"
-          curl --fail --location --retry 3 \
-            'https://deb.debian.org/debian/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-2_amd64.deb' \
-            --output "$RUNNER_TEMP/qemu10-jpeg.deb"
-          curl --fail --location --retry 3 \
-            'https://deb.debian.org/debian/pool/main/liba/libaio/libaio1_0.3.113-4_amd64.deb' \
-            --output "$RUNNER_TEMP/qemu10-aio.deb"
-          echo "edebbab09db3882c48ef9c00049c7c6a2d76d195cb88d830baadd1fb705bbc66  $RUNNER_TEMP/qemu10.deb" | sha256sum --check
-          echo "95ec30140789a342add8f8371ed018924de51b539056522b66f207b25cba9cad  $RUNNER_TEMP/qemu10-jpeg.deb" | sha256sum --check
-          echo "d1476e4beab3d85f8a7d31de94c27472711ed3ef399ce70708e24b259426125b  $RUNNER_TEMP/qemu10-aio.deb" | sha256sum --check
-          dpkg-deb --extract "$RUNNER_TEMP/qemu10.deb" "$RUNNER_TEMP/qemu10"
-          dpkg-deb --extract "$RUNNER_TEMP/qemu10-jpeg.deb" "$RUNNER_TEMP/qemu10"
-          dpkg-deb --extract "$RUNNER_TEMP/qemu10-aio.deb" "$RUNNER_TEMP/qemu10"
-          env LD_LIBRARY_PATH="$RUNNER_TEMP/qemu10/usr/lib/x86_64-linux-gnu:$RUNNER_TEMP/qemu10/lib/x86_64-linux-gnu" \
-            ldd "$RUNNER_TEMP/qemu10/usr/bin/qemu-system-arm"
-          /usr/bin/qemu-system-arm --version
-          env LD_LIBRARY_PATH="$RUNNER_TEMP/qemu10/usr/lib/x86_64-linux-gnu:$RUNNER_TEMP/qemu10/lib/x86_64-linux-gnu" \
-            "$RUNNER_TEMP/qemu10/usr/bin/qemu-system-arm" --version
-      - name: Compare identical tickless firmware with QEMU 8.2.2 and 10.0.2
-        env:
-          KERNEL_VERSION: ${{ matrix.version }}
-          COMPILER: ${{ matrix.compiler }}
-        run: |
-          echo '### QEMU comparison on Ubuntu 24.04' >> "$GITHUB_STEP_SUMMARY"
-          echo '| Firmware | Emulator | Result |' >> "$GITHUB_STEP_SUMMARY"
-          echo '| --- | --- | --- |' >> "$GITHUB_STEP_SUMMARY"
-          failed=0
-          # Debian's binary has an absolute module search path. Keep the
-          # Ubuntu 8.2.2 plugins available only to the matching emulator.
-          sudo mv /usr/lib/x86_64-linux-gnu/qemu /usr/lib/x86_64-linux-gnu/qemu-8.2.2
-          trap 'sudo mv /usr/lib/x86_64-linux-gnu/qemu-8.2.2 /usr/lib/x86_64-linux-gnu/qemu' EXIT
-          for configuration in tickless-m3 tickless-16; do
-            firmware=("$RUNNER_TEMP/freertos-$KERNEL_VERSION-$COMPILER-$configuration"/*/test_package_tickless)
-            test -f "${firmware[0]}"
-            sha256sum "${firmware[0]}"
-            for version in 8.2.2 10.0.2; do
-              echo "::group::$configuration / QEMU $version"
-              emulator=(env QEMU_MODULE_DIR=/usr/lib/x86_64-linux-gnu/qemu-8.2.2 /usr/bin/qemu-system-arm)
-              if [ "$version" = 10.0.2 ]; then
-                emulator=(env "LD_LIBRARY_PATH=$RUNNER_TEMP/qemu10/usr/lib/x86_64-linux-gnu:$RUNNER_TEMP/qemu10/lib/x86_64-linux-gnu" "$RUNNER_TEMP/qemu10/usr/bin/qemu-system-arm")
-              fi
-              if timeout --kill-after=5s 30s "${emulator[@]}" \
-                -machine mps2-an385 -nographic -monitor none -serial none -no-reboot \
-                -icount shift=0,sleep=off -semihosting-config enable=on,target=native \
-                -kernel "${firmware[0]}"; then
-                result=PASS
-              else
-                result="FAIL (exit $?)"
-                if [ "$version" = 10.0.2 ]; then
-                  failed=1
-                fi
-              fi
-              echo "| $configuration | $version | $result |" >> "$GITHUB_STEP_SUMMARY"
-              echo '::endgroup::'
-            done
+          for ticks16 in False True; do
+            echo "::group::Tickless idle / 16-bit ticks=$ticks16"
+            conan test test_package freertos/${{ matrix.version }} \
+              -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/bare/cortex-m3 \
+              -s:h build_type=MinSizeRel \
+              -o 'freertos/*:configUSE_TICKLESS_IDLE=True' \
+              -o "freertos/*:configUSE_16_BIT_TICKS=$ticks16" \
+              -c "tools.cmake.cmake_layout:test_folder=$RUNNER_TEMP/tickless-$ticks16" \
+              -c user.freertos:run_qemu=True
+            echo '::endgroup::'
           done
-          exit "$failed"
