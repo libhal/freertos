@@ -59,12 +59,14 @@ unsigned zero_tick_wakes;
 unsigned indefinite;
 std::uint32_t early_wake_counts;
 bool inject_abort;
+char const* scenario = "setup";
 
 void check(bool p_condition,
            std::source_location p_location = std::source_location::current())
 {
   if (not p_condition) {
-    std::printf("tickless idle: FAIL at line %u\n", p_location.line());
+    std::printf(
+      "tickless idle: FAIL (%s) at line %u\n", scenario, p_location.line());
     std::_Exit(1);
   }
 }
@@ -98,7 +100,9 @@ void check_delay(TickType_t p_delay)
 void run(void*)
 {
   // Setup / Exercise / Verify: finite deadlines and timer-limited sleeps.
+  scenario = "finite deadline";
   check_delay(20);
+  scenario = "timer limit";
   sleep_limit = 3;
   check_delay(20);
   check(capped != 0);
@@ -106,6 +110,9 @@ void run(void*)
 
   // An ISR wakes the notification wait before its timeout, including a wake
   // before a whole tick elapses. Tick phase must survive the partial sleep.
+  scenario = "early ISR wake and tick phase";
+  auto const phase_start = clock_count();
+  auto const phase_tick = xTaskGetTickCount();
   for (unsigned iteration = 0; iteration < 8; ++iteration) {
     vTaskDelay(1);
     early_wake_counts = counts_per_tick / 4;
@@ -113,21 +120,29 @@ void run(void*)
     check(ulTaskNotifyTake(pdTRUE, 100) == 1);
     check((clock_count() - counts) < (2U * counts_per_tick));
   }
+  auto const phase_elapsed = clock_count() - phase_start;
+  auto const phase_ticks =
+    static_cast<TickType_t>(xTaskGetTickCount() - phase_tick);
+  check(phase_elapsed < ((phase_ticks + 1U) * counts_per_tick));
+  check((phase_elapsed + counts_per_tick) > (phase_ticks * counts_per_tick));
   check(zero_tick_wakes != 0);
   check_delay(20);
 
   // A task becomes ready after the scheduler has suspended: abort sleep.
+  scenario = "abort sleep";
   auto const previous_aborts = aborted;
   inject_abort = true;
   check(ulTaskNotifyTake(pdTRUE, 100) == 1);
   check(aborted > previous_aborts);
 
   // No task has a deadline; the hardware counter still limits each sleep.
+  scenario = "no timed deadline";
   early_wake_counts = 2U * counts_per_tick;
   check(ulTaskNotifyTake(pdTRUE, portMAX_DELAY) == 1);
   check(indefinite != 0);
 
   // Move the independent counter near rollover without changing kernel time.
+  scenario = "counter rollover";
   vTaskSuspendAll();
   __asm volatile("cpsid i" ::: "memory");
   timer->control = 0;
@@ -143,6 +158,7 @@ void run(void*)
   check(clock_count() < before_rollover);
 
   // Reach TickType_t rollover quickly; no other application task is blocked.
+  scenario = "kernel tick rollover";
   vTaskSuspendAll();
   __asm volatile("cpsid i" ::: "memory");
   vTaskStepTick(
@@ -240,6 +256,12 @@ extern "C"
     ++sleeps;
 
     auto const whole_ticks = (clock_count() - tick_boundary) / counts_per_tick;
+    if (whole_ticks > p_expected_idle_time) {
+      std::printf("elapsed=%lu ticks, expected=%lu, sleeps=%u\n",
+                  static_cast<unsigned long>(whole_ticks),
+                  static_cast<unsigned long>(p_expected_idle_time),
+                  sleeps);
+    }
     check(whole_ticks <= p_expected_idle_time);
     // Leave the deadline tick to the normal ISR, including on FreeRTOS 10.
     // vTaskStepTick must not skip past a blocked task's timeout or rollover.
