@@ -53,3 +53,16 @@ jobs:
           conan test test_package freertos/${{ matrix.version }} \
             -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/bare/cortex-m3 \
             -s:h build_type=MinSizeRel -c user.freertos:run_qemu=True
+      - name: Exercise application-owned tickless idle in QEMU
+        run: |
+          for ticks16 in False True; do
+            echo "::group::Tickless idle / 16-bit ticks=$ticks16"
+            conan test test_package freertos/${{ matrix.version }} \
+              -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/bare/cortex-m3 \
+              -s:h build_type=MinSizeRel \
+              -o 'freertos/*:configUSE_TICKLESS_IDLE=True' \
+              -o "freertos/*:configUSE_16_BIT_TICKS=$ticks16" \
+              -c "tools.cmake.cmake_layout:test_folder=$RUNNER_TEMP/tickless-$ticks16" \
+              -c user.freertos:run_qemu=True
+            echo '::endgroup::'
+          done

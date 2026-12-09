@@ -38,6 +38,8 @@ class TestPackageConan(ConanFile):
         tc.generator = "Ninja"
         tc.variables["FREERTOS_TEST_PICOLIBC_TLS"] = bool(
             self.dependencies["freertos"].options.configUSE_PICOLIBC_TLS)
+        tc.variables["FREERTOS_TEST_TICKLESS"] = bool(
+            self.dependencies["freertos"].options.configUSE_TICKLESS_IDLE)
         tc.variables["FREERTOS_TEST_RUN_QEMU"] = self.conf.get(
             "user.freertos:run_qemu", default=False, check_type=bool)
         tc.variables["FREERTOS_TEST_EXCEPTION_TLS"] = self.conf.get(

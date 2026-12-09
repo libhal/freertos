@@ -54,8 +54,8 @@ The separate **Deploy 10.6.0** workflow remains available for that version.
 Each kernel/compiler pair runs in one job. Conan and the toolchain are set up
 once, then all five architectures and three build types are built sequentially.
 Every configuration still runs the C/C++ consumer and missing-tick-hook link
-checks. Routine CI similarly batches its eight configurations and runs the
-Cortex-M3 QEMU test once per kernel/compiler pair.
+checks. Routine CI also checks custom tickless builds for all three ports and
+16-bit ticks, then runs the Cortex-M3 TLS and tickless tests in the same job.
 
 With `upload` enabled, the job uploads the kernel packages together after all
 of its build and link checks pass. An upload can still publish only part of a
@@ -120,7 +120,73 @@ The tick source belongs to the application. When using libhal, configure it
 through the platform's timer/interrupt facilities and do not let another
 component reconfigure that timer while the scheduler is running.
 
-Tickless idle is unsupported and is rejected by the recipe.
+## Application-owned tickless idle
+
+Tickless idle is opt-in. Build and consume the kernel with the matching option:
+
+```sh
+conan create . --version=11.3.3 --build=missing \
+  -pr:h hal/tc/llvm-23 -pr:h hal/bare/cortex-m3 \
+  -o 'freertos/*:configUSE_TICKLESS_IDLE=True'
+```
+
+The boolean Conan option generates **`configUSE_TICKLESS_IDLE=2`**, FreeRTOS's
+[custom tickless mode](https://www.freertos.org/Documentation/02-Kernel/02-Kernel-features/07-Lower-power-support).
+It enables the scheduler's idle-time calculation and tick-stepping API while
+omitting the upstream SysTick sleep implementation. No additional upstream
+patch, CPU-clock constant, or private port timer state is needed. The default
+remains `False`; enabling it produces a different Conan package ID.
+
+Alongside `vPortSetupTimerInterrupt()`, the application must implement:
+
+```cpp
+#include <FreeRTOS.h>
+#include <task.h>
+
+extern "C" void vPortSuppressTicksAndSleep(TickType_t expected_idle_time);
+```
+
+The port calls this hook from the idle task, with the scheduler suspended and
+interrupts enabled. The argument is an upper bound in kernel ticks, not a
+promise that sleep will last that long. A missing hook is a link error. The
+hook may return immediately to decline sleep and leave periodic ticks running.
+It must not block on an RTOS object, resume the scheduler, or let exceptions
+escape.
+
+The application owns the following sequence:
+
+1. Protect sleep entry against interrupts, save the tick timer's phase and
+   pending state, and call `eTaskConfirmSleepModeStatus()`. On `eAbortSleep`,
+   restore normal ticking and interrupt state without sleeping. A peripheral
+   tick that is pending but whose ISR has not run also needs accounting.
+2. Choose a sleep interval no longer than `expected_idle_time`, bounded by the
+   wake timer's range and the elapsed-time counter's rollover limit. Configure
+   a wake source that remains active in the selected power mode. An
+   `eNoTasksWaitingTimeout` result removes task deadlines, but does not remove
+   these hardware limits.
+3. Enter sleep with an interrupt-safe sequence. On Cortex-M, the upstream
+   PRIMASK/`WFI` pattern permits a pending enabled interrupt to wake the core
+   before its ISR runs; a `taskENTER_CRITICAL()`/BASEPRI section is not an
+   interchangeable substitute. Restore interrupt state on every return path.
+4. Measure the actual elapsed time, including early wakes from other ISRs.
+   Advance only complete suppressed ticks with `vTaskStepTick()`, without
+   passing the next task deadline or kernel tick rollover. Preserve fractional
+   tick phase and count a pending tick exactly once. Leaving the deadline tick
+   to the normal tick ISR works with both supported kernel versions.
+5. Restore normal ticking before returning. FreeRTOS resumes the scheduler and
+   processes the pending ISR notifications and deadline tick.
+
+The application chooses timer frequencies at runtime; different CPU clocks
+still reuse the same tickless-enabled kernel binary. Consumer configuration
+must come from that binary's generated header. Do not enable tickless mode
+only in an application's replacement `FreeRTOSConfig.h`.
+
+The [QEMU timer example and checks](test_package/README.md) exercise this
+contract, including partial ticks, early ISR notifications, aborts, timer
+limits and rollover. They do not validate a physical board's low-power mode
+or its wake-clock behavior.
+
+## Upstream timer setup patches
 
 Each kernel version has a small source patch:
 [10.6.0](patches/0001-application-owned-tick.patch) and

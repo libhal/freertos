@@ -31,6 +31,10 @@ case "$mode" in
       "heap4-timers cortex-m3 MinSizeRel 4 True"
       "heap5-timers cortex-m3 MinSizeRel 5 True"
       "debug cortex-m3 Debug 3 False"
+      "tickless-m0 cortex-m0 MinSizeRel 3 False True False"
+      "tickless-m3 cortex-m3 MinSizeRel 3 False True False"
+      "tickless-m4f cortex-m4f MinSizeRel 3 False True False"
+      "tickless-16 cortex-m3 MinSizeRel 3 False True True"
     )
     ;;
   release)
@@ -57,7 +61,7 @@ fi
 
 failed=0
 for configuration in "${configurations[@]}"; do
-  read -r name arch build_type heap timers <<< "$configuration"
+  read -r name arch build_type heap timers tickless ticks16 <<< "$configuration"
   echo "::group::$version / $compiler / $name"
   # Keep test_package enabled for every ABI/configuration, including its
   # negative link check. Rebuild this checkout even if a binary is cached.
@@ -65,7 +69,10 @@ for configuration in "${configurations[@]}"; do
       -pr:h "hal/tc/$compiler" -pr:h "hal/bare/$arch" \
       -s:h "build_type=$build_type" \
       -o "freertos/*:FREERTOS_HEAP=$heap" \
-      -o "freertos/*:configUSE_TIMERS=$timers"; then
+      -o "freertos/*:configUSE_TIMERS=$timers" \
+      -o "freertos/*:configUSE_TICKLESS_IDLE=${tickless:-False}" \
+      -o "freertos/*:configUSE_16_BIT_TICKS=${ticks16:-False}" \
+      -c "tools.cmake.cmake_layout:test_folder=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/freertos-$version-$compiler-$name"; then
     result=PASS
   else
     result=FAIL

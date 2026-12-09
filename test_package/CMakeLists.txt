@@ -25,13 +25,24 @@ if(FREERTOS_TEST_PICOLIBC_TLS)
   # A real scheduler test, linked even when QEMU execution is not requested.
   add_executable(test_package_tls tls.cpp tls.c main.c)
   target_compile_features(test_package_tls PRIVATE cxx_std_20)
-  target_compile_definitions(test_package_tls PRIVATE FREERTOS_TEST_TLS)
+  target_compile_definitions(test_package_tls PRIVATE FREERTOS_TEST_CUSTOM_MAIN)
   if(FREERTOS_TEST_EXCEPTION_TLS)
     target_compile_definitions(test_package_tls PRIVATE FREERTOS_TEST_EXCEPTION_TLS)
   endif()
   target_link_libraries(test_package_tls PRIVATE freertos)
   # MPS2 AN385 memory map, using the toolchain's picolibcpp.ld and CRT.
   target_link_options(test_package_tls PRIVATE
+    -Wl,--defsym=__flash=0x1000 -Wl,--defsym=__flash_size=0x3ff000
+    -Wl,--defsym=__ram=0x20000000 -Wl,--defsym=__ram_size=0x400000)
+endif()
+
+if(FREERTOS_TEST_TICKLESS)
+  add_executable(test_package_tickless tickless.cpp main.c)
+  target_compile_features(test_package_tickless PRIVATE cxx_std_20)
+  target_compile_definitions(test_package_tickless PRIVATE
+    FREERTOS_TEST_CUSTOM_MAIN FREERTOS_TEST_OMIT_SLEEP)
+  target_link_libraries(test_package_tickless PRIVATE freertos)
+  target_link_options(test_package_tickless PRIVATE
     -Wl,--defsym=__flash=0x1000 -Wl,--defsym=__flash_size=0x3ff000
     -Wl,--defsym=__ram=0x20000000 -Wl,--defsym=__ram_size=0x400000)
 endif()
@@ -47,6 +58,13 @@ if(FREERTOS_TEST_RUN_QEMU)
     -semihosting-config enable=on,target=native
     -kernel $<TARGET_FILE:test_package_tls>)
   set_tests_properties(picolibc_tls PROPERTIES TIMEOUT 30)
+  if(FREERTOS_TEST_TICKLESS)
+    add_test(NAME tickless_idle COMMAND "${QEMU_SYSTEM_ARM}"
+      -machine mps2-an385 -nographic -monitor none -serial none -no-reboot
+      -icount shift=0,sleep=off -semihosting-config enable=on,target=native
+      -kernel $<TARGET_FILE:test_package_tickless>)
+    set_tests_properties(tickless_idle PROPERTIES TIMEOUT 30)
+  endif()
 endif()
 
 # Enforce the application integration contract with a real executable link.
@@ -67,4 +85,19 @@ if(NOT missing_tick_setup_output MATCHES
     "(undefined reference|undefined symbol)[^\n]*vPortSetupTimerInterrupt")
   message(FATAL_ERROR
     "The negative link check failed unexpectedly:\n${missing_tick_setup_output}")
+endif()
+
+if(FREERTOS_TEST_TICKLESS)
+  try_compile(missing_sleep_hook_links
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/main.c"
+    COMPILE_DEFINITIONS -DFREERTOS_TEST_OMIT_SLEEP
+    LINK_LIBRARIES freertos
+    OUTPUT_VARIABLE missing_sleep_hook_output)
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/missing_sleep_hook.log"
+    "${missing_sleep_hook_output}")
+  if(missing_sleep_hook_links OR NOT missing_sleep_hook_output MATCHES
+      "(undefined reference|undefined symbol)[^\n]*vPortSuppressTicksAndSleep")
+    message(FATAL_ERROR
+      "Expected a missing application sleep hook:\n${missing_sleep_hook_output}")
+  endif()
 endif()

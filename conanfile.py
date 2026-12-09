@@ -260,9 +260,6 @@ class FreeRTOS(ConanFile):
                 self.options.configUSE_NEWLIB_REENTRANT):
             raise ConanInvalidConfiguration(
                 "configUSE_PICOLIBC_TLS and configUSE_NEWLIB_REENTRANT select different C runtimes")
-        if self.options.configUSE_TICKLESS_IDLE:
-            raise ConanInvalidConfiguration(
-                "Tickless idle is not supported with application-owned tick setup")
         positive_options = (
             "configTICK_RATE_HZ", "configMAX_PRIORITIES",
             "configMINIMAL_STACK_SIZE", "configMAX_TASK_NAME_LEN",
@@ -300,6 +297,10 @@ class FreeRTOS(ConanFile):
                 continue
             value = str(self.options.get_safe(key))
             value = {"True": "1", "False": "0"}.get(value, value)
+            # Mode 2 enables the scheduler's custom tickless integration without
+            # compiling the upstream SysTick implementation or its clock state.
+            if key == "configUSE_TICKLESS_IDLE" and value == "1":
+                value = "2"
             lines.append(f"#define {key} {value}")
         if self.options.configUSE_TIMERS:
             lines.append("#define INCLUDE_xTimerPendFunctionCall 1")
