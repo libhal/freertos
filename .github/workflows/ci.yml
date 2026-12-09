@@ -90,13 +90,17 @@ jobs:
           echo '| Firmware | Emulator | Result |' >> "$GITHUB_STEP_SUMMARY"
           echo '| --- | --- | --- |' >> "$GITHUB_STEP_SUMMARY"
           failed=0
+          # Debian's binary has an absolute module search path. Keep the
+          # Ubuntu 8.2.2 plugins available only to the matching emulator.
+          sudo mv /usr/lib/x86_64-linux-gnu/qemu /usr/lib/x86_64-linux-gnu/qemu-8.2.2
+          trap 'sudo mv /usr/lib/x86_64-linux-gnu/qemu-8.2.2 /usr/lib/x86_64-linux-gnu/qemu' EXIT
           for configuration in tickless-m3 tickless-16; do
             firmware=("$RUNNER_TEMP/freertos-$KERNEL_VERSION-$COMPILER-$configuration"/*/test_package_tickless)
             test -f "${firmware[0]}"
             sha256sum "${firmware[0]}"
             for version in 8.2.2 10.0.2; do
               echo "::group::$configuration / QEMU $version"
-              emulator=(/usr/bin/qemu-system-arm)
+              emulator=(env QEMU_MODULE_DIR=/usr/lib/x86_64-linux-gnu/qemu-8.2.2 /usr/bin/qemu-system-arm)
               if [ "$version" = 10.0.2 ]; then
                 emulator=(env "LD_LIBRARY_PATH=$RUNNER_TEMP/qemu10/usr/lib/x86_64-linux-gnu:$RUNNER_TEMP/qemu10/lib/x86_64-linux-gnu" "$RUNNER_TEMP/qemu10/usr/bin/qemu-system-arm")
               fi
