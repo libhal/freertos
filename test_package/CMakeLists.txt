@@ -52,17 +52,18 @@ if(FREERTOS_TEST_RUN_QEMU)
     message(FATAL_ERROR "The QEMU TLS test requires configUSE_PICOLIBC_TLS=True")
   endif()
   find_program(QEMU_SYSTEM_ARM qemu-system-arm REQUIRED)
-  enable_testing()
-  add_test(NAME picolibc_tls COMMAND "${QEMU_SYSTEM_ARM}"
+  set(qemu_command "${QEMU_SYSTEM_ARM}"
     -machine mps2-an385 -nographic -monitor none -serial none -no-reboot
-    -semihosting-config enable=on,target=native
-    -kernel $<TARGET_FILE:test_package_tls>)
+    -semihosting-config enable=on,target=native)
+  enable_testing()
+  set_property(TARGET test_package_tls PROPERTY CROSSCOMPILING_EMULATOR
+    ${qemu_command} -kernel)
+  add_test(NAME picolibc_tls COMMAND test_package_tls)
   set_tests_properties(picolibc_tls PROPERTIES TIMEOUT 30)
   if(FREERTOS_TEST_TICKLESS)
-    add_test(NAME tickless_idle COMMAND "${QEMU_SYSTEM_ARM}"
-      -machine mps2-an385 -nographic -monitor none -serial none -no-reboot
-      -icount shift=0,sleep=off -semihosting-config enable=on,target=native
-      -kernel $<TARGET_FILE:test_package_tickless>)
+    set_property(TARGET test_package_tickless PROPERTY CROSSCOMPILING_EMULATOR
+      ${qemu_command} -icount shift=0,sleep=off -kernel)
+    add_test(NAME tickless_idle COMMAND test_package_tickless)
     set_tests_properties(tickless_idle PROPERTIES TIMEOUT 30)
   endif()
 endif()

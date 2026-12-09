@@ -19,6 +19,13 @@ example for **QEMU MPS2 AN385**, using its CMSDK APB timers at 25 MHz:
   idle. Its ISR calls the kernel tick handler.
 - SysTick provides an independent early-wake ISR that notifies the worker.
 
+CMake assigns QEMU through each scheduler executable's
+`CROSSCOMPILING_EMULATOR` property. CTest names those executable targets and
+automatically prefixes QEMU and its arguments when running them. A toolchain
+can set `CMAKE_CROSSCOMPILING_EMULATOR` to initialize that property for its
+executables; the tests here select the AN385 arguments explicitly. The main
+kernel CMake project builds static libraries and has no executable tests.
+
 The sleep hook masks interrupts with PRIMASK, rechecks the scheduler, sleeps
 with `WFI`, reconciles elapsed time, and restores the tick phase before pending
 ISRs run. It leaves the deadline tick to the normal timer ISR so the example
