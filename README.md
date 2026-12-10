@@ -124,7 +124,8 @@ component reconfigure that timer while the scheduler is running.
 
 Tickless idle is disabled by default. Build and consume the kernel with
 `-o 'freertos/*:configUSE_TICKLESS_IDLE=True'` to select FreeRTOS's custom
-mode (`configUSE_TICKLESS_IDLE=2`).
+mode (`configUSE_TICKLESS_IDLE=2`). Enabling it changes the Conan package ID
+and requires rebuilding the package if a matching binary is unavailable.
 
 The application must provide `vPortSuppressTicksAndSleep(TickType_t)` to
 manage sleep, wakeup and elapsed-tick accounting. Follow the
