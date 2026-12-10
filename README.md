@@ -54,8 +54,8 @@ The separate **Deploy 10.6.0** workflow remains available for that version.
 Each kernel/compiler pair runs in one job. Conan and the toolchain are set up
 once, then all five architectures and three build types are built sequentially.
 Every configuration still runs the C/C++ consumer and missing-tick-hook link
-checks. Routine CI similarly batches its eight configurations and runs the
-Cortex-M3 QEMU test once per kernel/compiler pair.
+checks. Routine CI also checks custom tickless builds for all three ports and
+16-bit ticks, then runs the Cortex-M3 TLS and tickless tests in the same job.
 
 With `upload` enabled, the job uploads the kernel packages together after all
 of its build and link checks pass. An upload can still publish only part of a
@@ -120,7 +120,23 @@ The tick source belongs to the application. When using libhal, configure it
 through the platform's timer/interrupt facilities and do not let another
 component reconfigure that timer while the scheduler is running.
 
-Tickless idle is unsupported and is rejected by the recipe.
+## Application-owned tickless idle
+
+Tickless idle is disabled by default. Build and consume the kernel with
+`-o 'freertos/*:configUSE_TICKLESS_IDLE=True'` to select FreeRTOS's custom
+mode (`configUSE_TICKLESS_IDLE=2`). Enabling it changes the Conan package ID
+and requires rebuilding the package if a matching binary is unavailable.
+
+The application must provide `vPortSuppressTicksAndSleep(TickType_t)` to
+manage sleep, wakeup and elapsed-tick accounting. Follow the
+[FreeRTOS low-power documentation](https://www.freertos.org/Documentation/02-Kernel/02-Kernel-features/07-Lower-power-support)
+for implementing custom tickless idle. Timer selection and clock frequency
+belong to the application.
+
+See [`tests/tickless.cpp`](tests/tickless.cpp) for the QEMU reference
+implementation and [`tests/README.md`](tests/README.md) for running it.
+
+## Upstream timer setup patches
 
 Each kernel version has a small source patch:
 [10.6.0](patches/0001-application-owned-tick.patch) and
@@ -161,12 +177,12 @@ explicit application cleanup before deleting a task. Task/ISR-safe library
 locking is a separate concern: TLS does not make arbitrary libc/C++ calls safe
 from ISRs, and an ISR must not use a task's waiter as its own.
 
-The package links a scheduler test with initialized/zero-initialized C/C++ TLS,
+The scheduler tests cover initialized/zero-initialized C/C++ TLS,
 64-byte alignment, lazy task-handle capture, `errno`, blocking/preemptive context
 switches, and task deletion. Run it on the emulated Cortex-M3:
 
 ```sh
-conan create . --version=11.3.3 --build=missing \
+conan create . --version=11.3.3 --build=missing --build='freertos/*' \
   -pr:h hal/tc/llvm-23 -pr:h hal/bare/cortex-m3 \
   -s:h build_type=MinSizeRel -c user.freertos:run_qemu=True
 ```

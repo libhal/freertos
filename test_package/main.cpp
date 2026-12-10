@@ -64,6 +64,14 @@ extern "C"
   {
   }
 
+#if configUSE_TICKLESS_IDLE != 0
+  // Link-test stub only. Real applications supply their low-power integration.
+  void vPortSuppressTicksAndSleep(TickType_t expected_idle_time)
+  {
+    (void)expected_idle_time;
+  }
+#endif
+
   /* configSUPPORT_STATIC_ALLOCATION is set to 1, so the application must
   provide an implementation of vApplicationGetIdleTaskMemory() to provide the
   memory that is used by the Idle task. */

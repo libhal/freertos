@@ -19,6 +19,11 @@
 #error "The binary package must not bake in a CPU clock frequency"
 #endif
 
+#if configUSE_TICKLESS_IDLE != 0
+_Static_assert(configUSE_TICKLESS_IDLE == 2,
+               "Tickless builds must use application-owned sleep");
+#endif
+
 _Static_assert((configMAX_SYSCALL_INTERRUPT_PRIORITY &
                 ((1U << (8U - configPRIO_BITS)) - 1U)) == 0,
                "The syscall priority must be encoded in the implemented bits");
@@ -26,7 +31,6 @@ _Static_assert(configKERNEL_INTERRUPT_PRIORITY ==
                  (((1U << configPRIO_BITS) - 1U) << (8U - configPRIO_BITS)),
                "The kernel must use the lowest interrupt priority");
 
-#ifndef FREERTOS_TEST_TLS
 static StackType_t stack[128];
 static StaticTask_t task_storage;
 
@@ -44,12 +48,19 @@ int main(void)
   vTaskStartScheduler();
   return 0;
 }
-#endif
 
-#if !defined(FREERTOS_TEST_OMIT_TICK_SETUP) && !defined(FREERTOS_TEST_TLS)
+#ifndef FREERTOS_TEST_OMIT_TICK_SETUP
 /* Link-test stub only. Real applications must configure their timer here. */
 void vPortSetupTimerInterrupt(void)
 {
+}
+#endif
+
+#if (configUSE_TICKLESS_IDLE != 0) && !defined(FREERTOS_TEST_OMIT_SLEEP)
+/* Link-test stub only. */
+void vPortSuppressTicksAndSleep(TickType_t expected_idle_time)
+{
+  (void)expected_idle_time;
 }
 #endif
 
@@ -58,12 +69,7 @@ void vApplicationGetIdleTaskMemory(StaticTask_t** task,
                                    uint32_t* size)
 {
   static StaticTask_t storage;
-#ifdef FREERTOS_TEST_TLS
-  /* This executable deliberately links a large, over-aligned TLS image. */
-  static StackType_t buffer[configMINIMAL_STACK_SIZE + 512];
-#else
   static StackType_t buffer[configMINIMAL_STACK_SIZE];
-#endif
   *task = &storage;
   *stack = buffer;
   *size = sizeof(buffer) / sizeof(buffer[0]);
