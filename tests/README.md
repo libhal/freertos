@@ -1,9 +1,5 @@
 # Kernel integration tests
 
-> [!NOTE]
-> Tickless tests and documentation generated and written by **GPT Sol (OpenAI)**,
-> **2026-12-09**. Maintainer authorship or thorough review is not implied.
-
 Checks native TLS across task switches and tickless sleep/wakeup on QEMU's
 Cortex-M3 MPS2 AN385 board. The root CMake project builds these tests with
 `BUILD_TESTING=ON`; `user.freertos:run_qemu=True` enables and runs them through
