@@ -153,35 +153,134 @@ hook may return immediately to decline sleep and leave periodic ticks running.
 It must not block on an RTOS object, resume the scheduler, or let exceptions
 escape.
 
-The application owns the following sequence:
+This illustrative STM32F103C8 platform code uses TIM2/TIM3 for elapsed time and
+TIM4 for the scheduler tick and wakeup. Call `initialize_tickless_platform()`
+after configuring the board clocks and before `vTaskStartScheduler()`. Use
+ordinary Cortex-M Sleep (`SLEEPDEEP=0`), which keeps the APB timers running.
+The numbered comments show sleep entry, bounded sleep, time accounting and
+restoration. This example uses current libhal APIs; it has not been compiled
+or tested on hardware.
 
-1. Protect sleep entry against interrupts, save the tick timer's phase and
-   pending state, and call `eTaskConfirmSleepModeStatus()`. On `eAbortSleep`,
-   restore normal ticking and interrupt state without sleeping. A peripheral
-   tick that is pending but whose ISR has not run also needs accounting.
-2. Choose a sleep interval no longer than `expected_idle_time`, bounded by the
-   wake timer's range and the elapsed-time counter's rollover limit. Configure
-   a wake source that remains active in the selected power mode. An
-   `eNoTasksWaitingTimeout` result removes task deadlines, but does not remove
-   these hardware limits.
-3. Enter sleep with an interrupt-safe sequence. On Cortex-M, the upstream
-   PRIMASK/`WFI` pattern permits a pending enabled interrupt to wake the core
-   before its ISR runs; a `taskENTER_CRITICAL()`/BASEPRI section is not an
-   interchangeable substitute. Restore interrupt state on every return path.
-4. Measure the actual elapsed time, including early wakes from other ISRs.
-   Advance only complete suppressed ticks with `vTaskStepTick()`, without
-   passing the next task deadline or kernel tick rollover. Preserve fractional
-   tick phase and count a pending tick exactly once. Leaving the deadline tick
-   to the normal tick ISR works with both supported kernel versions.
-5. Restore normal ticking before returning. FreeRTOS resumes the scheduler and
-   processes the pending ISR notifications and deadline tick.
+```cpp
+#include <FreeRTOS.h>
+#include <task.h>
+
+import std;
+import hal;
+import hal.util;
+import hal.arm_mcu.cortex_m;
+import hal.arm_mcu.stm32f1;
+
+extern "C" void SVC_Handler();
+extern "C" void PendSV_Handler();
+extern "C" void SysTick_Handler();
+
+namespace {
+hal::steady_clock* elapsed_clock;
+hal::timed_interrupt* scheduler_timer;
+hal::u64 cycles_per_tick;
+hal::u64 tick_boundary;
+
+void arm_at(hal::u64 p_deadline) noexcept
+{
+  auto const now = elapsed_clock->uptime();
+  auto const remaining = (p_deadline > now) ? (p_deadline - now) : 0;
+  scheduler_timer->schedule(
+    hal::duration_from_cycles(elapsed_clock->frequency(), remaining),
+    hal::timer_mode::one_shot);
+}
+
+struct tick_callback final : hal::timed_callback
+{
+  void callback() noexcept override
+  {
+    tick_boundary += cycles_per_tick;
+    SysTick_Handler();
+    arm_at(tick_boundary + cycles_per_tick);
+  }
+};
+}  // namespace
+
+void initialize_tickless_platform()
+{
+  hal::cortex_m::initialize_interrupts<hal::stm32f1::irq::max>();
+  static hal::stm32f1::chained_32bit_timer_clock counter(
+    hal::stm32f1::timer_pair::timer2_timer3);
+  static hal::stm32f1::timer timer(hal::stm32f1::peripheral::timer4);
+  elapsed_clock = &counter;
+  scheduler_timer = &timer;
+  using tick_period =
+    std::chrono::duration<hal::u64, std::ratio<1, configTICK_RATE_HZ>>;
+  cycles_per_tick =
+    hal::cycles_per(counter.frequency(),
+                    std::chrono::ceil<hal::time_duration>(tick_period{ 1 }));
+  static tick_callback callback;
+  static auto subscription = timer.on_expire(callback);
+  hal::cortex_m::interrupt_priority(
+    hal::stm32f1::irq::tim4, { .priority = configLOWEST_INTERRUPT_PRIORITY });
+  hal::cortex_m::enable_interrupt(hal::cortex_m::irq::software_call,
+                                  SVC_Handler);
+  hal::cortex_m::enable_interrupt(hal::cortex_m::irq::pend_sv, PendSV_Handler);
+}
+
+extern "C" void vPortSetupTimerInterrupt()
+{
+  tick_boundary = elapsed_clock->uptime();
+  arm_at(tick_boundary + cycles_per_tick);
+}
+
+extern "C" void vPortSuppressTicksAndSleep(TickType_t expected_idle_time)
+{
+  if (expected_idle_time < 2) {
+    return;
+  }
+
+  // 1. PRIMASK closes the sleep-entry race. The guard restores it on every
+  // exit.
+  hal::cortex_m::interrupt_mask_guard mask;
+  // TIM4 cancel() clears its peripheral flag. The steady-clock boundary retains
+  // the phase and lets us account for a tick whose ISR has not run yet.
+  scheduler_timer->cancel();
+  if (eTaskConfirmSleepModeStatus() == eAbortSleep) {
+    arm_at(tick_boundary + cycles_per_tick);
+    return;
+  }
+
+  // 2. Cap each sleep at 20 ticks, including eNoTasksWaitingTimeout. On this
+  // STM32F103 this stays within TIM4's range and one TIM2/TIM3 counter wrap.
+  auto const sleep_ticks = std::min<TickType_t>(expected_idle_time, 20);
+  arm_at(tick_boundary + (sleep_ticks * cycles_per_tick));
+
+  // 3. Ordinary Sleep keeps the APB timers running. An enabled pending IRQ
+  // wakes WFI while PRIMASK defers its handler until timekeeping is restored.
+  asm volatile("dsb" ::: "memory");
+  hal::cortex_m::wait_for_interrupt();
+  asm volatile("isb" ::: "memory");
+  scheduler_timer->cancel();
+
+  // 4. Account for actual elapsed time, including an early wake by another IRQ.
+  auto const whole_ticks =
+    (elapsed_clock->uptime() - tick_boundary) / cycles_per_tick;
+  if (whole_ticks > expected_idle_time) {
+    std::terminate();  // This example requires wake latency below one tick.
+  }
+  auto const stepped = std::min<hal::u64>(whole_ticks, expected_idle_time - 1);
+  vTaskStepTick(static_cast<TickType_t>(stepped));
+  tick_boundary += stepped * cycles_per_tick;
+
+  // 5. Preserve the fractional phase. If the deadline tick is already due,
+  // arm_at() requests the shortest delay so the normal ISR delivers it once.
+  // TIM4's driver acknowledges its flag before invoking tick_callback.
+  arm_at(tick_boundary + cycles_per_tick);
+}  // The mask guard releases pending ISRs; FreeRTOS resumes the scheduler.
+```
 
 The application chooses timer frequencies at runtime; different CPU clocks
 still reuse the same tickless-enabled kernel binary. Consumer configuration
 must come from that binary's generated header. Do not enable tickless mode
 only in an application's replacement `FreeRTOSConfig.h`.
 
-The [QEMU timer example and checks](test_package/README.md) exercise this
+The [QEMU timer example and checks](tests/README.md) exercise this
 contract, including partial ticks, early ISR notifications, aborts, timer
 limits and rollover. They do not validate a physical board's low-power mode
 or its wake-clock behavior.
@@ -227,12 +326,12 @@ explicit application cleanup before deleting a task. Task/ISR-safe library
 locking is a separate concern: TLS does not make arbitrary libc/C++ calls safe
 from ISRs, and an ISR must not use a task's waiter as its own.
 
-The package links a scheduler test with initialized/zero-initialized C/C++ TLS,
+The scheduler tests cover initialized/zero-initialized C/C++ TLS,
 64-byte alignment, lazy task-handle capture, `errno`, blocking/preemptive context
 switches, and task deletion. Run it on the emulated Cortex-M3:
 
 ```sh
-conan create . --version=11.3.3 --build=missing \
+conan create . --version=11.3.3 --build=missing --build='freertos/*' \
   -pr:h hal/tc/llvm-23 -pr:h hal/bare/cortex-m3 \
   -s:h build_type=MinSizeRel -c user.freertos:run_qemu=True
 ```

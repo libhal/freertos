@@ -92,7 +92,7 @@ class FreeRTOS(ConanFile):
     topics = ("freertos", "rtos", "threads", "thread", "multithreading",
               "multi-tasking")
     settings = "os", "arch", 'compiler', 'build_type'
-    exports_sources = "CMakeLists.txt", "LICENSE", "patches/*"
+    exports_sources = "CMakeLists.txt", "LICENSE", "patches/*", "tests/*"
     options = {
         "FREERTOS_HEAP": [3, 4, 5],
         "configUSE_PICOLIBC_TLS": [True, False],
@@ -260,6 +260,13 @@ class FreeRTOS(ConanFile):
                 self.options.configUSE_NEWLIB_REENTRANT):
             raise ConanInvalidConfiguration(
                 "configUSE_PICOLIBC_TLS and configUSE_NEWLIB_REENTRANT select different C runtimes")
+        if self.run_qemu:
+            if self.settings.arch != "cortex-m3":
+                raise ConanInvalidConfiguration(
+                    "The scheduler tests use the Cortex-M3 AN385 board")
+            if not self.options.configUSE_PICOLIBC_TLS:
+                raise ConanInvalidConfiguration(
+                    "The scheduler tests require configUSE_PICOLIBC_TLS=True")
         positive_options = (
             "configTICK_RATE_HZ", "configMAX_PRIORITIES",
             "configMINIMAL_STACK_SIZE", "configMAX_TASK_NAME_LEN",
@@ -285,10 +292,15 @@ class FreeRTOS(ConanFile):
         self.tool_requires("cmake/[^4.0.0]")
         self.tool_requires("ninja/[^1.13.1]")
 
-    def configure(self):
+    def package_id(self):
         # The kernel is C; its binary does not depend on a C++ dialect or runtime.
-        self.settings.rm_safe("compiler.cppstd")
-        self.settings.rm_safe("compiler.libcxx")
+        self.info.settings.rm_safe("compiler.cppstd")
+        self.info.settings.rm_safe("compiler.libcxx")
+
+    @property
+    def run_qemu(self):
+        return self.conf.get("user.freertos:run_qemu", default=False,
+                             check_type=bool)
 
     def generate_freertos_config(self):
         lines = ["#ifndef FREERTOS_CONFIG_H", "#define FREERTOS_CONFIG_H"]
@@ -339,6 +351,12 @@ class FreeRTOS(ConanFile):
         tc.variables["FREERTOS_HEAP"] = int(str(self.options.FREERTOS_HEAP))
         tc.variables["FREERTOS_PORT"] = self.freertos_port
         tc.variables["FREERTOS_PORT_DIRECTORY"] = self.port_directory
+        tc.cache_variables["BUILD_TESTING"] = self.run_qemu and not self.conf.get(
+            "tools.build:skip_test", default=False, check_type=bool)
+        tc.variables["FREERTOS_TEST_TICKLESS"] = bool(
+            self.options.configUSE_TICKLESS_IDLE)
+        tc.variables["FREERTOS_TEST_EXCEPTION_TLS"] = self.conf.get(
+            "user.freertos:test_exception_tls", default=False, check_type=bool)
         tc.generate()
         CMakeDeps(self).generate()
 
@@ -346,6 +364,8 @@ class FreeRTOS(ConanFile):
         cmake = CMake(self)
         cmake.configure()
         cmake.build()
+        if self.run_qemu:
+            cmake.ctest(["--output-on-failure"])
 
     def package(self):
         cmake = CMake(self)

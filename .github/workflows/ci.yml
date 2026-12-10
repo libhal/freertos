@@ -51,14 +51,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qemu-system-arm
           qemu-system-arm --version
-          conan test test_package freertos/${{ matrix.version }} \
+          conan create . --version=${{ matrix.version }} --build=missing --build='freertos/*' \
             -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/bare/cortex-m3 \
             -s:h build_type=MinSizeRel -c user.freertos:run_qemu=True
       - name: Exercise application-owned tickless idle in QEMU
         run: |
           for ticks16 in False True; do
             echo "::group::Tickless idle / 16-bit ticks=$ticks16"
-            conan test test_package freertos/${{ matrix.version }} \
+            conan create . --version=${{ matrix.version }} --build=missing --build='freertos/*' \
               -pr:h hal/tc/${{ matrix.compiler }} -pr:h hal/bare/cortex-m3 \
               -s:h build_type=MinSizeRel \
               -o 'freertos/*:configUSE_TICKLESS_IDLE=True' \

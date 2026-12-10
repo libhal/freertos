@@ -1,25 +1,7 @@
-# Kernel integration tests
+# Package smoke tests
 
-> [!NOTE]
-> Tickless tests and documentation generated and written by **GPT Sol (OpenAI)**,
-> **2026-12-09**. Maintainer authorship or thorough review is not implied.
+C and C++ consumers check the packaged headers, libraries and generated
+configuration. Link checks verify the required application timer and sleep
+hooks.
 
-Checks C/C++ package linking, native TLS across task switches, and tickless
-sleep/wakeup on QEMU's Cortex-M3 MPS2 AN385 board.
-
-CTest launches QEMU through each executable's `CROSSCOMPILING_EMULATOR`
-property.
-
-From the repository root, with the LLVM 23 profiles and `qemu-system-arm`
-installed:
-
-```sh
-conan create . --version=11.3.3 --build=missing --build='freertos/*' \
-  -pr:h hal/tc/llvm-23 -pr:h hal/bare/cortex-m3 \
-  -s:h build_type=MinSizeRel -o 'freertos/*:configUSE_TICKLESS_IDLE=True' \
-  -c tools.cmake.cmake_layout:test_folder=/tmp/freertos-tickless-32 \
-  -c user.freertos:run_qemu=True
-```
-
-For 16-bit ticks, add `-o 'freertos/*:configUSE_16_BIT_TICKS=True'` and choose
-a different `test_folder`.
+Scheduler behavior tests live in [`tests/`](../tests/README.md).

@@ -61,3 +61,10 @@ install(DIRECTORY "third_party/portable/${FREERTOS_PORT_DIRECTORY}/"
   DESTINATION include FILES_MATCHING PATTERN "*.h")
 install(FILES "${FREERTOS_CONFIG_DIRECTORY}/FreeRTOSConfig.h"
   DESTINATION include)
+
+option(BUILD_TESTING "Build scheduler integration tests" OFF)
+if(BUILD_TESTING)
+  enable_language(CXX)
+  enable_testing()
+  add_subdirectory(tests)
+endif()

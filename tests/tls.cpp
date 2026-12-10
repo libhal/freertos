@@ -183,6 +183,13 @@ extern "C"
     SysTick_Handler,
   };
 
+#if configUSE_TICKLESS_IDLE != 0
+  void vPortSuppressTicksAndSleep(TickType_t p_expected_idle_time)
+  {
+    (void)p_expected_idle_time;
+  }
+#endif
+
   void vPortSetupTimerInterrupt()
   {
     auto* const systick = reinterpret_cast<std::uint32_t volatile*>(0xE000E010);
