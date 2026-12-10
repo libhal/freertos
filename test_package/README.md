@@ -38,12 +38,7 @@ timer-limited sleeps, early ISR notifications before a complete tick, sleep
 cancellation after a task becomes ready, no timed task deadlines, independent
 counter rollover and kernel tick rollover. Idle and worker tasks are static.
 
-CI uses Ubuntu 26.04's packaged `qemu-system-arm`. QEMU 10.0.2 also passed
-both tick widths on Ubuntu 24.04; that runner's QEMU 8.2.2 failed the finite
-sleep-deadline check. The [comparison run](https://github.com/libhal/freertos/actions/runs/48317188387)
-records both versions executing identical firmware on the same runner.
-
-Run both scheduler tests with:
+Install `qemu-system-arm`, then run both scheduler tests with:
 
 ```sh
 conan create . --version=11.3.3 --build=missing --build='freertos/*' \
