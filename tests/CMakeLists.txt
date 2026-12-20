@@ -31,7 +31,11 @@ foreach(target IN LISTS scheduler_tests)
   target_compile_features(${target} PRIVATE cxx_std_20)
   target_link_libraries(${target} PRIVATE freertos_kernel)
   # MPS2 AN385 memory map for the toolchain's picolibcpp.ld and CRT.
+  # picolibc's semihosting startup code and library carry printf output
+  # and main()'s return value to QEMU, whatever the toolchain's
+  # use_semihosting option is.
   target_link_options(${target} PRIVATE
+    -nostartfiles -lcrt0-semihost -lsemihost
     -Wl,--defsym=__flash=0x1000 -Wl,--defsym=__flash_size=0x3ff000
     -Wl,--defsym=__ram=0x20000000 -Wl,--defsym=__ram_size=0x400000)
   set_property(TARGET ${target} PROPERTY CROSSCOMPILING_EMULATOR
